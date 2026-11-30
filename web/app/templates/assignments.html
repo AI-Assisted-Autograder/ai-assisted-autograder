@@ -15,7 +15,6 @@
             <th>AI mode</th>
             <th>Run timing</th>
             <th>Language</th>
-            <th class="num">Targets</th>
             <th class="num">Submissions</th>
             <th class="num">Estimated API cost (USD)</th>
         </tr>
@@ -31,7 +30,6 @@
             <td>{{ a.ai_mode | title if a.ai_mode else '—' }}</td>
             <td><span class="badge mode">{{ a.grading_mode | title }}</span></td>
             <td>{{ a.language | title }}</td>
-            <td class="num">{{ a.target_count }}</td>
             <td class="num">{{ a.submission_count }}</td>
             <td class="num">
                 {% set cost = cost_summaries.get(a.id | string) %}

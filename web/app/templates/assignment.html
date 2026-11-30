@@ -84,30 +84,35 @@
 <p class="empty">No targets registered.</p>
 {% endif %}
 {% elif submissions %}
+{% set feedback_mode = assignment.ai_mode == "FEEDBACK" %}
 <div class="table-wrap">
 <table>
     <thead>
         <tr>
             <th>Student</th>
             <th>Submitted</th>
-            <th>Status</th>
-            <th>AI result</th>
+            {% if not feedback_mode %}<th>Status</th>{% endif %}
+            <th>{{ 'AI status' if feedback_mode else 'AI result' }}</th>
         </tr>
     </thead>
     <tbody>
         {% for s in submissions %}
-        {% set label, style = submission_state(s.action, assignment.grading_mode) %}
         <tr>
             <td>
                 <a href="/submissions/{{ s.id }}">{{ s.student_identifier or "(unknown student)" }}</a>
                 <div class="sub">{{ s.platform_submission_id }}</div>
             </td>
             <td class="nowrap">{{ s.submitted_at | when }}</td>
+            {% if feedback_mode %}
+            {% set ai_label, ai_style = feedback_status(s.ai_status, s.action) %}
+            {% else %}
+            {% set label, style = submission_state(s.action, assignment.grading_mode) %}
             <td><span class="badge {{ style }}">{{ label }}</span></td>
             {% set ai_label, ai_style = ai_result_state(s.ai_status, assignment.targets, assignment.grading_mode, s.action) %}
+            {% endif %}
             <td>
                 <span class="badge {{ ai_style }}">{{ ai_label }}</span>
-                {% if assignment.grading_mode == "NIGHTLY" and s.action.value != "REEMIT" and s.ai_status == "FAILED" %}
+                {% if not feedback_mode and assignment.grading_mode == "NIGHTLY" and s.action.value != "REEMIT" and s.ai_status == "FAILED" %}
                 <div class="sub">Previous AI attempt failed</div>
                 {% endif %}
             </td>

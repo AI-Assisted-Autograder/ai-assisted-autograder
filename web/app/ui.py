@@ -93,6 +93,16 @@ def submission_state(action: Action, grading_mode: str) -> tuple[str, str]:
     return "Not graded yet", "waiting"
 
 
+def feedback_status(status: str | None, action: Action) -> tuple[str, str]:
+    if status == "SUCCEEDED":
+        return "feedback added", "done"
+    if status == "FAILED":
+        return "Feedback failed", "failed"
+    if action is Action.DEFER:
+        return "Awaiting nightly authorization", "waiting"
+    return "No result yet", "muted"
+
+
 def ai_result_state(status: str | None, targets, grading_mode: str, action: Action) -> tuple[str, str]:
     if grading_mode == "NIGHTLY" and action is not Action.REEMIT:
         label = "Awaiting nightly authorization" if action is Action.DEFER else "Awaiting AI processing"
@@ -125,6 +135,7 @@ templates.env.filters["decimal"] = Decimal
 templates.env.filters["usd"] = usd
 templates.env.filters["cost_axis_max"] = cost_axis_max
 templates.env.globals["submission_state"] = submission_state
+templates.env.globals["feedback_status"] = feedback_status
 templates.env.globals["ai_result_state"] = ai_result_state
 templates.env.globals["TARGET_STATES"] = TARGET_STATES
 templates.env.globals["AI_MODES"] = AI_MODES
