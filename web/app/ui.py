@@ -378,7 +378,12 @@ def assignment_page(
         if by_target:
             submissions, target_summaries = [], repo.list_target_summaries(assignment_id)
         else:
-            submissions, target_summaries = repo.list_submissions(assignment_id, active_only=True), []
+            latest_by_student = {}
+            for submission in repo.list_submissions(assignment_id, include_superseded=False):
+                # Rows are newest first. Keep unidentified submissions separate.
+                student = (submission.student_identifier or "").strip() or submission.id
+                latest_by_student.setdefault(student, submission)
+            submissions, target_summaries = list(latest_by_student.values()), []
     except NotFoundError:
         return not_found(request, "That assignment does not exist.")
     store = getattr(request.app.state, "feedback_store", None)

@@ -844,8 +844,8 @@ class IGradingRepository(ABC):
         """
 
     @abstractmethod
-    def list_submissions(self, assignment_id: uuid.UUID, *, active_only: bool = False) -> list[SubmissionSummary]:
-        """An assignment's submissions, newest first, optionally limited to confirmed active attempts."""
+    def list_submissions(self, assignment_id: uuid.UUID, *, include_superseded: bool = True) -> list[SubmissionSummary]:
+        """An assignment's submissions, newest first, optionally excluding superseded attempts."""
 
     @abstractmethod
     def get_submission_detail(self, submission_id: uuid.UUID) -> SubmissionDetail:

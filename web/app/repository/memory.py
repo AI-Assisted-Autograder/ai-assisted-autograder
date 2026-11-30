@@ -592,13 +592,13 @@ class InMemoryRepository(IGradingRepository):
         ]
         return sorted(found, key=assignment_sort_key)
 
-    def list_submissions(self, assignment_id: uuid.UUID, *, active_only: bool = False) -> list[SubmissionSummary]:
+    def list_submissions(self, assignment_id: uuid.UUID, *, include_superseded: bool = True) -> list[SubmissionSummary]:
         a = self.assignments.get(assignment_id)
         if a is None:
             raise NotFoundError(f"Assignment {assignment_id} not found")
         subs = sorted(
             (sub for sub in self.submissions.values()
-             if sub.assignment_id == assignment_id and (not active_only or sub.is_active_attempt)),
+             if sub.assignment_id == assignment_id and (include_superseded or sub.is_active_attempt is not False)),
             key=lambda sub: (sub.submitted_at, sub.platform_submission_id),
             reverse=True,
         )
