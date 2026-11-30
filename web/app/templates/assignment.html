@@ -313,7 +313,7 @@
     <div><dt>Priced requests</dt><dd>{{ cost_summary.priced_requests }}</dd></div>
     <div><dt>Unpriced requests</dt><dd>{{ cost_summary.unpriced_requests }}</dd></div>
     <div><dt>Pending requests</dt><dd>{{ cost_summary.pending_requests }}</dd></div>
-    {% if cost_summary.tracking_since %}<div><dt>Tracking since</dt><dd>{{ cost_summary.tracking_since | when }}</dd></div>{% endif %}
+    {% if cost_summary.tracking_since %}<div><dt>Tracking since</dt><dd>{{ cost_summary.tracking_since | when("UTC") }}</dd></div>{% endif %}
 </dl>
 {% set chart = cost_summary.chart %}
 {% if cost_summary.priced_requests or cost_summary.unpriced_requests or cost_summary.pending_requests %}
@@ -336,7 +336,7 @@
             {% set x = 100 + loop.index0 * step %}
             {% set height = (bucket.estimated_cost_usd | decimal) / scale * 180 %}
             {% set detail %}
-                {{ bucket.start | when }} – {{ bucket.end | when }}:
+                {{ bucket.start | when("UTC") }} – {{ bucket.end | when("UTC") }}:
                 {% if bucket.priced_requests %}
                     {{ bucket.estimated_cost_usd | usd }}{% if bucket.unpriced_requests or bucket.pending_requests %} (partial){% endif %};
                 {% elif bucket.unpriced_requests or bucket.pending_requests %}
@@ -346,7 +346,7 @@
                 {% endif %}
                 {{ bucket.priced_requests }} priced, {{ bucket.unpriced_requests }} unpriced, {{ bucket.pending_requests }} pending.
                 {% if cost_summary.tracking_since and bucket.start < cost_summary.tracking_since %}
-                    Cost tracking began {{ cost_summary.tracking_since | when }}.
+                    Cost tracking began {{ cost_summary.tracking_since | when("UTC") }}.
                 {% endif %}
             {% endset %}
             {% set detail = detail.split() | join(' ') %}
