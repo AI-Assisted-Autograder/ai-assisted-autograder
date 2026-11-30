@@ -587,13 +587,16 @@ class SqlGradingRepository(IGradingRepository):
             ]
             return sorted(found, key=assignment_sort_key)
 
-    def list_submissions(self, assignment_id: uuid.UUID) -> list[SubmissionSummary]:
+    def list_submissions(self, assignment_id: uuid.UUID, *, active_only: bool = False) -> list[SubmissionSummary]:
         with self._sessions.begin() as s:
             a = s.get(Assignment, assignment_id)
             if a is None:
                 raise NotFoundError(f"Assignment {assignment_id} not found")
+            query = select(Submission).where(Submission.assignment_id == assignment_id)
+            if active_only:
+                query = query.where(Submission.is_active_attempt.is_(True))
             subs = sorted(
-                s.scalars(select(Submission).where(Submission.assignment_id == assignment_id)),
+                s.scalars(query),
                 key=lambda sub: (sub.submitted_at, sub.platform_submission_id),
                 reverse=True,
             )

@@ -378,7 +378,7 @@ def assignment_page(
         if by_target:
             submissions, target_summaries = [], repo.list_target_summaries(assignment_id)
         else:
-            submissions, target_summaries = repo.list_submissions(assignment_id), []
+            submissions, target_summaries = repo.list_submissions(assignment_id, active_only=True), []
     except NotFoundError:
         return not_found(request, "That assignment does not exist.")
     store = getattr(request.app.state, "feedback_store", None)

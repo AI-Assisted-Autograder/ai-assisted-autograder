@@ -78,12 +78,17 @@ def test_assignments_lists_and_links(client, repo):
 
 def test_assignment_page_shows_submissions_targets_and_rubric(client, repo):
     aid, sid = graded_submission(repo)
+    superseded = repo.upsert_submission(SubmissionRef(aid, "sub-2", SUBMITTED, "alice@example.edu"))
+    repo.sync_active_submissions(aid, ["sub-1"])
+    unsynced = repo.upsert_submission(SubmissionRef(aid, "sub-3", SUBMITTED, "alice@example.edu"))
 
     response = client.get(f"/assignments/{aid}")
 
     assert response.status_code == 200
     text = response.text
     assert f'href="/submissions/{sid}"' in text
+    assert f'href="/submissions/{superseded}"' not in text
+    assert f'href="/submissions/{unsynced}"' not in text
     assert "alice@example.edu" in text
     assert "Not graded yet" in text
     assert '<th>AI result</th>' in text

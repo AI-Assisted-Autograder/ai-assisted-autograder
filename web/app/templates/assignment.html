@@ -97,10 +97,9 @@
     <tbody>
         {% for s in submissions %}
         {% set label, style = submission_state(s.action, assignment.grading_mode) %}
-        <tr{% if s.is_active_attempt is sameas false %} class="inactive"{% endif %}>
+        <tr>
             <td>
                 <a href="/submissions/{{ s.id }}">{{ s.student_identifier or "(unknown student)" }}</a>
-                {% if s.is_active_attempt is sameas false %}<span class="badge muted">Superseded</span>{% endif %}
                 <div class="sub">{{ s.platform_submission_id }}</div>
             </td>
             <td class="nowrap">{{ s.submitted_at | when }}</td>
@@ -118,7 +117,7 @@
 </table>
 </div>
 {% else %}
-<p class="empty">No submissions yet.</p>
+<p class="empty">No active submissions.</p>
 {% endif %}
 
 {% if ai_mode_error %}<p class="form-error" role="alert">{{ ai_mode_error }}</p>{% endif %}
