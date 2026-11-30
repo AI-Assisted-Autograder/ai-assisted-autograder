@@ -51,6 +51,7 @@
         <a href="/assignments/{{ assignment.id }}/results">Results</a>
     </nav>
 </div>
+
 {% if by_target %}
 {% set ai_grading = assignment.ai_mode == "GRADING" %}
 {% if ai_grading %}
@@ -98,6 +99,7 @@
 {% else %}
 <p class="empty">No targets registered.</p>
 {% endif %}
+
 {% elif submissions %}
 <div class="table-wrap">
 <table>
@@ -140,6 +142,16 @@
 {% endif %}
 
 {% if ai_mode_error %}<p class="form-error" role="alert">{{ ai_mode_error }}</p>{% endif %}
+
+{# Python autograder target import #}
+{% if assignment.language == 'PYTHON' %}
+<section aria-labelledby="target-import-heading">
+    <h2 id="target-import-heading">Import target identifiers from a Python autograder</h2>
+    <p class="hint">Upload a Python test script to preview identifiers reported through <code>ai_not_needed</code> or <code>add_test_result</code>. The script is parsed, never executed.</p>
+    <a class="button" href="/assignments/{{ assignment.id }}/targets/import">Preview imported targets</a>
+</section>
+{% endif %}
+
 {% if assignment.ai_mode or not assignment.targets %}
 <section id="targets" aria-labelledby="configuration-heading">
     <div class="title-row">
@@ -202,6 +214,7 @@
     </details>
     {% endif %}
 </section>
+
 {% else %}
 <h2 id="targets">Grading targets</h2>
 <p class="hint">
@@ -303,6 +316,7 @@
         <p class="empty">Quota unavailable.</p>
         {% endif %}
     </section>
+
     <section class="card" id="gradescope-integration" aria-labelledby="integration-heading">
         <h2 id="integration-heading">Gradescope integration</h2>
         {% if connector_error %}

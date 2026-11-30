@@ -591,3 +591,67 @@ def test_assignment_context_errors_reshow_the_page(client, repo):
     assert response.status_code == 400
     assert "over the" in response.text
     assert repo.get_assignment_config(aid).context_notes is None
+
+
+# ---------------------------------------------------------------------
+# Python autograder target-import tests
+# ---------------------------------------------------------------------
+
+
+def test_python_target_import_preview_parses_without_saving_targets(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="import-test", name="Import test")
+    response = client.post(
+        f"/assignments/{aid}/targets/import",
+        files={"autograder_file": ("tests.py", 'ai_not_needed("calc.py:add")\nadd_test_result("calc.py:sub", "FAIL", "bad")', "text/x-python")},
+    )
+    assert response.status_code == 200
+    assert "calc.py:add" in response.text
+    assert "calc.py:sub" in response.text
+    assert "2 unique identifier(s) found" in response.text
+    assert not repo.get_assignment_config(aid).targets
+
+
+def test_python_target_import_save_creates_targets_and_skips_duplicates(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="import-save", name="Import save")
+    repo.create_target(aid, identifier="calc.py:add", kind="METHOD", max_score=None)
+
+    response = client.post(
+        f"/assignments/{aid}/targets/import/save",
+        data={"identifiers": ["calc.py:add", "calc.py:Calculator"],
+              "kinds": ["METHOD", "CLASS"]},
+    )
+
+    assert response.status_code == 200
+    assert "1 target(s) created" in response.text
+    assert "1 existing target(s) skipped" in response.text
+    targets = repo.get_assignment_config(aid).targets
+    assert [(target.identifier, target.kind) for target in targets] == [
+        ("calc.py:add", "METHOD"), ("calc.py:Calculator", "CLASS")
+    ]
+
+
+def test_python_target_import_save_rejects_invalid_kind(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="import-invalid-kind", name="Import")
+    response = client.post(
+        f"/assignments/{aid}/targets/import/save",
+        data={"identifiers": ["calc.py:add"], "kinds": ["NOT_A_KIND"]},
+    )
+    assert response.status_code == 400
+    assert "valid identifier and kind" in response.text
+    assert not repo.get_assignment_config(aid).targets
+
+
+def test_python_target_import_rejects_non_python_file(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="bad-import", name="Import test")
+    response = client.post(
+        f"/assignments/{aid}/targets/import",
+        files={"autograder_file": ("tests.txt", "not python", "text/plain")},
+    )
+    assert response.status_code == 400
+    assert "Upload a .py Python script" in response.text
+
+
+def test_python_target_import_upload_page_is_linked_from_assignment(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="import-link", name="Import test")
+    assert f"/assignments/{aid}/targets/import" in client.get(f"/assignments/{aid}").text
+    assert client.get(f"/assignments/{aid}/targets/import").status_code == 200

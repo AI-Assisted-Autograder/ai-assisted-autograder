@@ -43,6 +43,7 @@ from app.repository import (
     TargetStatus,
 )
 from app.repository.base import REVIEW_COMMENT_LIMIT, REVIEW_RATINGS
+from app.target_extractor import extract_targets
 
 # Every page here needs a signed-in instructor; /login itself is in app.auth.
 router = APIRouter(dependencies=[Depends(require_instructor)])
@@ -638,6 +639,138 @@ def delete_context_file(
     except NotFoundError:
         return not_found(request, "That context file does not exist.")
     return see_other(f"/assignments/{assignment_id}#context")
+
+
+# ---------------------------------------------------------------------
+# Python autograder target import
+# ---------------------------------------------------------------------
+
+@router.get("/assignments/{assignment_id}/targets/import")
+def target_import_page(request: Request, assignment_id: uuid.UUID, repo: IGradingRepository = Depends(get_repository)):
+    try:
+        repo.get_assignment_config(assignment_id)
+    except NotFoundError:
+        return not_found(request, "That assignment does not exist.")
+    return templates.TemplateResponse(request, "target_import.html", {
+        "assignment_id": assignment_id, "result": None, "error": None,
+    })
+
+
+@router.post("/assignments/{assignment_id}/targets/import/save")
+async def target_import_save(request: Request, assignment_id: uuid.UUID, repo: IGradingRepository = Depends(get_repository)):
+    """Save instructor-confirmed target identifiers from an AST preview."""
+    try:
+        assignment = repo.get_assignment_config(assignment_id)
+    except NotFoundError:
+        return not_found(request, "That assignment does not exist.")
+
+    form = await request.form()
+    identifiers = form.getlist("identifiers")
+    kinds = form.getlist("kinds")
+
+    if not identifiers or len(identifiers) != len(kinds):
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "The target selection was incomplete. Please preview the script again.",
+        }, status_code=400)
+
+    if any(not identifier.strip() for identifier in identifiers) or any(kind not in TARGET_KINDS for kind in kinds):
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "Each target needs a valid identifier and kind.",
+        }, status_code=400)
+
+    existing = {target.identifier for target in assignment.targets}
+    created, skipped = [], []
+
+    try:
+        for identifier, kind in zip(identifiers, kinds):
+            identifier = identifier.strip()
+
+            if identifier in existing:
+                skipped.append(identifier)
+                continue
+
+            repo.create_target(
+                assignment_id,
+                identifier=identifier,
+                kind=kind,
+                max_score=None,
+            )
+            existing.add(identifier)
+            created.append(identifier)
+
+    except (ValueError, ConflictError) as error:
+        message, status = form_error(error)
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None, "error": message,
+            "created": created, "skipped": skipped,
+        }, status_code=status)
+
+    return templates.TemplateResponse(request, "target_import.html", {
+        "assignment_id": assignment_id, "result": None, "error": None,
+        "created": created, "skipped": skipped,
+    })
+
+
+@router.post("/assignments/{assignment_id}/targets/import")
+async def target_import_preview(request: Request, assignment_id: uuid.UUID, repo: IGradingRepository = Depends(get_repository)):
+    """Preview target IDs from a Python file without executing or saving it."""
+    try:
+        assignment = repo.get_assignment_config(assignment_id)
+    except NotFoundError:
+        return not_found(request, "That assignment does not exist.")
+
+    form = await request.form()
+    upload = form.get("autograder_file")
+
+    if not isinstance(upload, StarletteUploadFile) or not upload.filename:
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "Choose a Python file to upload.",
+        }, status_code=400)
+
+    if not upload.filename.lower().endswith(".py"):
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "Upload a .py Python script.",
+        }, status_code=400)
+
+    content = await upload.read(1_048_577)
+
+    if len(content) > 1_048_576:
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "The script must be 1 MB or smaller.",
+        }, status_code=400)
+
+    try:
+        source = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return templates.TemplateResponse(request, "target_import.html", {
+            "assignment_id": assignment_id, "result": None,
+            "error": "The file must be UTF-8 encoded Python source.",
+        }, status_code=400)
+
+    result = extract_targets(source)
+
+    existing_targets = {
+        target.identifier: target.kind
+        for target in assignment.targets
+    }
+
+    preview_targets = [
+        {**target.__dict__, "existing_kind": existing_targets.get(target.identifier)}
+        for target in result.targets
+    ]
+
+    return templates.TemplateResponse(request, "target_import.html", {
+        "assignment_id": assignment_id,
+        "result": result,
+        "preview_targets": preview_targets,
+        "filename": upload.filename,
+        "error": None,
+    }, status_code=200 if not result.errors else 400)
 
 
 @router.post("/assignments/{assignment_id}/targets")

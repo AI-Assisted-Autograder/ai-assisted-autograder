@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Import targets{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/assignments/{{ assignment_id }}">Assignment</a> / Import targets</p>
+<h1>Preview target identifiers</h1>
+{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+<p>Choose the original Python functional-test script. The server reads its source with Python AST and does not execute it. Maximum file size: 1 MB.</p>
+<form class="card form" method="post" enctype="multipart/form-data" action="/assignments/{{ assignment_id }}/targets/import">
+    <label>Python autograder script<input type="file" name="autograder_file" accept=".py,text/x-python" required></label>
+    <div class="actions"><button type="submit">Preview identifiers</button><a href="/assignments/{{ assignment_id }}">Cancel</a></div>
+</form>
+{% if result %}
+<section class="card">
+    <h2>Results for {{ filename }}</h2>
+    {% if result.errors %}<p class="form-error">{{ result.errors | join('; ') }}</p>{% endif %}
+    {% if result.targets %}<p>{{ result.targets | length }} unique identifier(s) found.</p>
+    <form class="form" method="post" action="/assignments/{{ assignment_id }}/targets/import/save">
+        <p>Existing targets are marked. Review inferred kinds for new targets before saving.</p>
+        {% for target in preview_targets %}
+        <div class="field-row">
+            <input type="hidden" name="identifiers" value="{{ target.identifier }}">
+            <label><code>{{ target.identifier }}</code> <span class="sub">line {{ target.line }} · {{ target.call_name }}</span>
+                {% if target.existing_kind %}
+                    <input type="hidden" name="kinds" value="{{ target.existing_kind }}">
+                    <p class="hint">Already exists · saved as {{ target.existing_kind }}. It will not be duplicated.</p>
+                {% else %}
+                    <select name="kinds" required>
+                        <option value="METHOD" {% if target.inferred_kind == 'METHOD' %}selected{% endif %}>Method (inferred)</option>
+                        <option value="CLASS" {% if target.inferred_kind == 'CLASS' %}selected{% endif %}>Class (inferred)</option>
+                        <option value="FILE" {% if target.inferred_kind == 'FILE' %}selected{% endif %}>File (inferred)</option>
+                    </select>
+                    <p class="hint">Kind inferred from identifier. Change it if needed.</p>
+                {% endif %}
+            </label>
+        </div>
+        {% endfor %}
+        <div class="actions"><button type="submit">Save targets to assignment</button></div>
+    </form>
+    {% else %}<p>No target identifiers were found in recognized calls.</p>{% endif %}
+    {% if result.unresolved %}<h3>Unresolved declarations</h3><p>These calls had a target value that could not be safely resolved. They were not guessed.</p><ul>{% for line in result.unresolved %}<li>Line {{ line }}</li>{% endfor %}</ul>{% endif %}
+    {% if result.targets %}<p class="hint">Only the targets you confirm above will be saved. Unresolved calls are not included.</p>{% endif %}
+</section>
+{% endif %}
+{% if created is defined %}
+<section class="card" aria-live="polite">
+    <h2>Import complete</h2>
+    <p>{{ created | length }} target(s) created.</p>
+    {% if created %}<ul>{% for identifier in created %}<li><code>{{ identifier }}</code></li>{% endfor %}</ul>{% endif %}
+    {% if skipped %}<p>{{ skipped | length }} existing target(s) skipped:</p><ul>{% for identifier in skipped %}<li><code>{{ identifier }}</code></li>{% endfor %}</ul>{% endif %}
+    <p><a href="/assignments/{{ assignment_id }}#targets">Return to assignment targets</a></p>
+</section>
+{% endif %}
+{% endblock %}
