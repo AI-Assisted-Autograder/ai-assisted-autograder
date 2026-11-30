@@ -761,20 +761,37 @@ class SqlGradingRepository(IGradingRepository):
             ))
             return submission_id
 
+    @staticmethod
+    def _has_target_result(ai_mode: str | None):
+        tested = exists().where(TestResult.submission_target_id == SubmissionTarget.id)
+        if ai_mode != "GRADING":
+            return tested
+        # Deferring a retry clears completed_at but retains the last error or selected result.
+        return or_(
+            tested,
+            SubmissionTarget.completed_at.is_not(None),
+            SubmissionTarget.last_error.is_not(None),
+            exists().where(AiFeedback.submission_target_id == SubmissionTarget.id, AiFeedback.is_selected),
+        )
+
     def list_target_summaries(self, assignment_id: uuid.UUID) -> list[TargetSummary]:
         with self._sessions.begin() as s:
-            if s.get(Assignment, assignment_id) is None:
+            a = s.get(Assignment, assignment_id)
+            if a is None:
                 raise NotFoundError(f"Assignment {assignment_id} not found")
             targets = sorted(
                 s.scalars(select(GradingTarget).where(GradingTarget.assignment_id == assignment_id)),
                 key=lambda gt: sort_key(gt.display_order, gt.identifier),
             )
             statuses: dict[uuid.UUID, list] = {gt.id: [] for gt in targets}
-            tested = exists().where(TestResult.submission_target_id == SubmissionTarget.id)
             for st in s.scalars(
                 select(SubmissionTarget)
                 .join(Submission, SubmissionTarget.submission_id == Submission.id)
-                .where(Submission.assignment_id == assignment_id, Submission.is_active_attempt.is_not(False), tested)
+                .where(
+                    Submission.assignment_id == assignment_id,
+                    Submission.is_active_attempt.is_not(False),
+                    self._has_target_result(a.ai_mode),
+                )
             ):
                 statuses[st.grading_target_id].append(target_status(st.ai_needed, st.completed_at, st.last_error))
             return [
@@ -791,7 +808,11 @@ class SqlGradingRepository(IGradingRepository):
             rows = s.execute(
                 select(SubmissionTarget, Submission)
                 .join(Submission, SubmissionTarget.submission_id == Submission.id)
-                .where(SubmissionTarget.grading_target_id == target_id, Submission.is_active_attempt.is_not(False))
+                .where(
+                    SubmissionTarget.grading_target_id == target_id,
+                    Submission.is_active_attempt.is_not(False),
+                    self._has_target_result(a.ai_mode),
+                )
             ).all()
             st_ids = [st.id for st, _ in rows]
             # In recorded order, so each target ends up with its latest.
@@ -813,11 +834,10 @@ class SqlGradingRepository(IGradingRepository):
                     sub.student_identifier,
                     sub.submitted_at,
                     target_status(st.ai_needed, st.completed_at, st.last_error),
-                    latest[st.id],
+                    latest.get(st.id),
                     scores.get(st.id),
                 )
                 for st, sub in rows
-                if st.id in latest
             ]
             return TargetSubmissions(
                 a.id,
@@ -828,6 +848,7 @@ class SqlGradingRepository(IGradingRepository):
                 gt.kind,
                 gt.max_score,
                 tuple(sorted(submissions, key=student_sort_key)),
+                ai_mode=a.ai_mode,
             )
 
     def list_results(self, assignment_id: uuid.UUID) -> AssignmentResults:
@@ -895,6 +916,7 @@ class SqlGradingRepository(IGradingRepository):
                 a.grading_mode,
                 tuple(ResultColumn(gt.id, gt.identifier, gt.kind, gt.max_score) for gt in targets),
                 tuple(sorted(rows, key=result_sort_key)),
+                ai_mode=a.ai_mode,
             )
 
     def create_assignment(

@@ -340,7 +340,8 @@ class SubmissionDetail:
 class TargetSummary:
     """One row of an assignment's by-target view.
 
-    Counts only active attempts the autograder recorded a test result for.
+    Counts active attempts with a test result. Grading assignments also count
+    attempts with a recorded AI outcome for the target.
     """
 
     id: uuid.UUID
@@ -367,7 +368,7 @@ class TargetSubmission:
     submitted_at: datetime
     status: TargetStatus
     # The most recently recorded one.
-    latest_test: TestResultRecord
+    latest_test: TestResultRecord | None
     # The selected provider's, once feedback is given.
     suggested_score: Decimal | None
 
@@ -385,6 +386,7 @@ class TargetSubmissions:
     max_score: Decimal | None
     # By student, unknown students last.
     submissions: tuple[TargetSubmission, ...]
+    ai_mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -447,6 +449,7 @@ class AssignmentResults:
     columns: tuple[ResultColumn, ...]
     # Active attempts only (AD-14), by student, unknown students last.
     rows: tuple[ResultRow, ...]
+    ai_mode: str | None = None
 
 
 # A failing test is a deduction; SKIP is not.
@@ -877,13 +880,12 @@ class IGradingRepository(ABC):
     def list_target_summaries(self, assignment_id: uuid.UUID) -> list[TargetSummary]:
         """Every target of an assignment in display order, with its submissions counted by status.
 
-        Counts each student's active attempt (AD-14) once, and only where the
-        autograder recorded a test result for the target.
+        Uses the same active attempts as get_target_submissions.
         """
 
     @abstractmethod
     def get_target_submissions(self, assignment_id: uuid.UUID, target_id: uuid.UUID) -> TargetSubmissions:
-        """A target's active attempts that have a test result, by student.
+        """Active attempts with a test result or, in Grading mode, a recorded AI outcome.
 
         Raises NotFoundError if the target is not registered on this
         assignment, so it cannot be read under another assignment's URL.

@@ -388,9 +388,10 @@ def assignment_page(
     connector_error: str | None = None,
     ai_mode_error: str | None = None,
 ):
-    by_target = view == "targets"
     try:
         config = repo.get_assignment_config(assignment_id)
+        feedback_mode = config.ai_mode == "FEEDBACK"
+        by_target = view == "targets" and not feedback_mode
         if by_target:
             submissions, target_summaries = [], repo.list_target_summaries(assignment_id)
         else:
@@ -438,6 +439,7 @@ def assignment_page(
             "token_csrf": request.session.get("token_csrf", ""),
             "cost_period": cost_period,
             "cost_periods": COST_PERIODS,
+            "feedback_mode": feedback_mode,
             "by_target": by_target,
             "submissions": submissions,
             "target_summaries": target_summaries,
@@ -459,7 +461,7 @@ def assignment(
     view: str = "students",
     repo: IGradingRepository = Depends(get_repository),
 ):
-    """view=targets lists submissions by grading target instead of by student."""
+    """Feedback assignments always show submissions by student."""
     return assignment_page(request, repo, assignment_id, view=view)
 
 
@@ -530,6 +532,8 @@ def results(
         found = repo.list_results(assignment_id)
     except NotFoundError:
         return not_found(request, "That assignment does not exist.")
+    if found.ai_mode == "FEEDBACK":
+        return templates.TemplateResponse(request, "results.html", {"results": found})
     if filter not in RESULT_FILTERS:
         filter = "all"
     rows = found.rows

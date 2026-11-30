@@ -1,7 +1,42 @@
 {% extends "base.html" %}
 
 {% set title = results.assignment_name or "Assignment" %}
+{% set ai_grading = results.ai_mode == "GRADING" %}
 {% block title %}Results: {{ title }}{% endblock %}
+
+{% macro feedback_details(cell, previous=false) %}
+{% if cell.feedback and not (ai_grading and cell.status.value == "FAILED") %}
+<details class="cell-feedback">
+    <summary>{{ "Previous result" if previous else "Result" if ai_grading else "Feedback" }}</summary>
+    <p class="prose">{{ cell.feedback }}</p>
+</details>
+{% elif cell.last_error and (cell.status.value == "FAILED" or previous) %}
+<details class="cell-feedback">
+    <summary>{{ "Previous failure reason" if previous else "Why it failed" }}</summary>
+    <code class="wrap">{{ cell.last_error }}</code>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro grading_result(cell, max_score) %}
+{% set previous = cell.status.value in ("WAITING", "OPTED_OUT") %}
+{% if cell.status.value == "FAILED" %}
+<span class="badge failed">AI grading failed</span>
+{% elif cell.status.value == "WAITING" %}
+<span class="badge waiting">Awaiting AI grading</span>
+{% elif cell.status.value == "OPTED_OUT" %}
+<span class="badge muted">AI grading skipped</span>
+{% elif cell.suggested_score is none %}
+<span class="badge done">{{ "Result available" if cell.feedback else "AI grading completed" }}</span>
+{% endif %}
+{% if cell.suggested_score is not none and cell.status.value != "FAILED" %}
+<div class="score-line">{{ "Previous AI score" if previous else "AI score" }} {{ cell.suggested_score | number }}{% if max_score is not none %}/{{ max_score | number }}{% endif %}</div>
+{% endif %}
+{{ feedback_details(cell, previous) }}
+{% if cell.test_status %}
+<div class="sub">{{ {"PASS": "Tests passed", "FAIL": "Tests failed", "ERROR": "Test error", "SKIP": "Tests skipped"}[cell.test_status] }}</div>
+{% endif %}
+{% endmacro %}
 
 {% block content %}
 <p class="crumbs">
@@ -10,6 +45,36 @@
 </p>
 <h1>Results <span class="badge mode">{{ results.grading_mode | title }}</span></h1>
 
+{% if results.ai_mode == "FEEDBACK" %}
+{% if results.rows %}
+<div class="table-wrap">
+<table class="results">
+    <thead>
+        <tr><th>Student</th><th>AI status</th><th>Feedback</th></tr>
+    </thead>
+    <tbody>
+        {% for row in results.rows %}
+        {% set label, style = feedback_status(row.ai_status, row.action) %}
+        <tr>
+            <td><a href="/submissions/{{ row.submission_id }}">{{ row.student_identifier or "(unknown student)" }}</a></td>
+            <td><span class="badge {{ style }}">{{ label }}</span></td>
+            <td>
+                {% set failed = row.ai_status == "FAILED" %}
+                {% for cell in row.cells if cell and ((cell.feedback and not failed) or (cell.status.value == "FAILED" and cell.last_error)) %}
+                {{ feedback_details(cell) }}
+                {% else %}
+                <span class="sub">{{ "No failure reason recorded." if failed else "—" }}</span>
+                {% endfor %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">No submissions yet.</p>
+{% endif %}
+{% else %}
 <div class="stats">
     <div class="stat"><span class="value">{{ summary.students }}</span><span class="label">Students</span></div>
     <div class="stat{% if summary.with_deduction %} flagged{% endif %}"><span class="value">{{ summary.with_deduction }}</span><span class="label">With deductions</span></div>
@@ -44,7 +109,7 @@
                 {% if col.max_score is not none %}<div class="sub">max {{ col.max_score | number }}</div>{% endif %}
             </th>
             {% endfor %}
-            <th class="num">Deductions</th>
+            {% if not ai_grading %}<th class="num">Deductions</th>{% endif %}
         </tr>
     </thead>
     <tbody>
@@ -63,29 +128,25 @@
             {% if c is none %}
             <td class="cell"><span class="sub">—</span></td>
             {% else %}
-            {% set ai_label, ai_style = TARGET_STATES[c.status] %}
             <td class="cell{% if c.deduction %} deduction{% endif %}">
+                {% if ai_grading %}
+                {{ grading_result(c, results.columns[loop.index0].max_score) }}
+                {% else %}
+                {% set ai_label, ai_style = TARGET_STATES[c.status] %}
                 {% if c.test_status %}<span class="test {{ c.test_status | lower }}">{{ c.test_status }}</span>{% else %}<span class="sub">No test</span>{% endif %}
                 {% if c.suggested_score is not none %}
                 <div class="score-line">{{ c.suggested_score | number }}{% if results.columns[loop.index0].max_score is not none %} / {{ results.columns[loop.index0].max_score | number }}{% endif %}</div>
                 {% elif c.status.value != "DONE" %}
                 <div><span class="badge {{ ai_style }}">{{ ai_label }}</span></div>
                 {% endif %}
-                {% if c.feedback %}
-                <details class="cell-feedback">
-                    <summary>Feedback</summary>
-                    <p class="prose">{{ c.feedback }}</p>
-                </details>
-                {% elif c.status.value == "FAILED" and c.last_error %}
-                <details class="cell-feedback">
-                    <summary>Why it failed</summary>
-                    <code class="wrap">{{ c.last_error }}</code>
-                </details>
+                {{ feedback_details(c) }}
                 {% endif %}
             </td>
             {% endif %}
             {% endfor %}
+            {% if not ai_grading %}
             <td class="num">{% if r.deduction_count %}<span class="count failed">{{ r.deduction_count }}</span>{% else %}<span class="count done">0</span>{% endif %}</td>
+            {% endif %}
         </tr>
         {% endfor %}
     </tbody>
@@ -93,7 +154,7 @@
         <tr>
             <th>Students with a deduction</th>
             {% for n in column_deductions %}<th>{{ n }} / {{ summary.students }}</th>{% endfor %}
-            <th></th>
+            {% if not ai_grading %}<th></th>{% endif %}
         </tr>
     </tfoot>
 </table>
@@ -102,5 +163,6 @@
 <p class="empty">No student has a deduction.</p>
 {% else %}
 <p class="empty">No submissions yet.</p>
+{% endif %}
 {% endif %}
 {% endblock %}

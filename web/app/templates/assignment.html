@@ -45,20 +45,31 @@
     <h2>Submissions</h2>
     <nav class="tabs" aria-label="View submissions">
         <a href="/assignments/{{ assignment.id }}?cost_range={{ cost_period }}"{% if not by_target %} aria-current="page"{% endif %}>By student</a>
+        {% if not feedback_mode %}
         <a href="/assignments/{{ assignment.id }}?view=targets&amp;cost_range={{ cost_period }}"{% if by_target %} aria-current="page"{% endif %}>By target</a>
+        {% endif %}
         <a href="/assignments/{{ assignment.id }}/results">Results</a>
     </nav>
 </div>
 {% if by_target %}
+{% set ai_grading = assignment.ai_mode == "GRADING" %}
+{% if ai_grading %}
+<p class="hint">Shows how many active submissions the AI has graded out of those with a recorded test result or AI outcome for each target.</p>
+{% else %}
 <p class="hint">Each student's active attempt, counted under a target once the autograder has recorded a test result for it.</p>
+{% endif %}
 {% if target_summaries %}
 <div class="table-wrap">
 <table>
     <thead>
         <tr>
             <th>Target</th>
+            {% if ai_grading %}
+            <th class="num">AI graded / Total</th>
+            {% else %}
             <th class="num">Students</th>
             <th>AI feedback</th>
+            {% endif %}
         </tr>
     </thead>
     <tbody>
@@ -68,6 +79,9 @@
                 <a href="/assignments/{{ assignment.id }}/targets/{{ t.id }}"><code class="target">{{ t.identifier }}</code></a>
                 <span class="badge muted">{{ t.kind | title }}</span>
             </td>
+            {% if ai_grading %}
+            <td class="num">{{ t.done }}/{{ t.submission_count }}</td>
+            {% else %}
             <td class="num">{{ t.submission_count }}</td>
             <td><div class="counts">
                 {% if t.done %}<span class="count done">{{ t.done }} feedback</span>{% endif %}
@@ -75,6 +89,7 @@
                 {% if t.waiting %}<span class="count waiting">{{ t.waiting }} waiting</span>{% endif %}
                 {% if t.opted_out %}<span class="count muted">{{ t.opted_out }} opted out</span>{% endif %}
             </div></td>
+            {% endif %}
         </tr>
         {% endfor %}
     </tbody>
@@ -84,7 +99,6 @@
 <p class="empty">No targets registered.</p>
 {% endif %}
 {% elif submissions %}
-{% set feedback_mode = assignment.ai_mode == "FEEDBACK" %}
 <div class="table-wrap">
 <table>
     <thead>

@@ -731,13 +731,24 @@ class InMemoryRepository(IGradingRepository):
         )
         return None if r is None else TestResultRecord(r.status, r.functional_test_feedback, r.recorded_at)
 
-    def _visible_tested(self, gt: _GradingTarget) -> list[tuple[_SubmissionTarget, _Submission, TestResultRecord]]:
+    def _target_attempts(self, gt: _GradingTarget) -> list[TargetSubmission]:
+        grading = self.assignments[gt.assignment_id].ai_mode == "GRADING"
         found = []
         for st in self.submission_targets.values():
+            if st.grading_target_id != gt.id:
+                continue
             sub = self.submissions[st.submission_id]
+            if sub.is_active_attempt is False:
+                continue
             latest = self._latest_test(st.id)
-            if st.grading_target_id == gt.id and sub.is_active_attempt is not False and latest is not None:
-                found.append((st, sub, latest))
+            selected = next((f for f in self.ai_feedback if f.submission_target_id == st.id and f.is_selected), None)
+            has_ai_result = st.completed_at is not None or st.last_error is not None or selected is not None
+            if latest is not None or (grading and has_ai_result):
+                found.append(TargetSubmission(
+                    sub.id, sub.platform_submission_id, sub.student_identifier, sub.submitted_at,
+                    target_status(st.ai_needed, st.completed_at, st.last_error),
+                    latest, selected.suggested_score if selected else None,
+                ))
         return found
 
     def list_target_summaries(self, assignment_id: uuid.UUID) -> list[TargetSummary]:
@@ -749,7 +760,7 @@ class InMemoryRepository(IGradingRepository):
                 gt.identifier,
                 gt.kind,
                 gt.max_score,
-                [target_status(st.ai_needed, st.completed_at, st.last_error) for st, _, _ in self._visible_tested(gt)],
+                [attempt.status for attempt in self._target_attempts(gt)],
             )
             for gt in sorted(self._registered(assignment_id), key=lambda gt: sort_key(gt.display_order, gt.identifier))
         ]
@@ -759,21 +770,6 @@ class InMemoryRepository(IGradingRepository):
         gt = self.grading_targets.get(target_id)
         if a is None or gt is None or gt.assignment_id != a.id:
             raise NotFoundError(f"Target {target_id} not found on assignment {assignment_id}")
-        submissions = [
-            TargetSubmission(
-                sub.id,
-                sub.platform_submission_id,
-                sub.student_identifier,
-                sub.submitted_at,
-                target_status(st.ai_needed, st.completed_at, st.last_error),
-                latest,
-                next(
-                    (f.suggested_score for f in self.ai_feedback if f.submission_target_id == st.id and f.is_selected),
-                    None,
-                ),
-            )
-            for st, sub, latest in self._visible_tested(gt)
-        ]
         return TargetSubmissions(
             a.id,
             a.name,
@@ -782,7 +778,8 @@ class InMemoryRepository(IGradingRepository):
             gt.identifier,
             gt.kind,
             gt.max_score,
-            tuple(sorted(submissions, key=student_sort_key)),
+            tuple(sorted(self._target_attempts(gt), key=student_sort_key)),
+            ai_mode=a.ai_mode,
         )
 
     def list_results(self, assignment_id: uuid.UUID) -> AssignmentResults:
@@ -832,6 +829,7 @@ class InMemoryRepository(IGradingRepository):
             a.grading_mode,
             tuple(ResultColumn(gt.id, gt.identifier, gt.kind, gt.max_score) for gt in targets),
             tuple(sorted(rows, key=result_sort_key)),
+            ai_mode=a.ai_mode,
         )
 
     def create_assignment(

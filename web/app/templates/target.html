@@ -19,7 +19,12 @@
 </dl>
 
 <h2>Submissions</h2>
+{% set ai_grading = target.ai_mode == "GRADING" %}
+{% if ai_grading %}
+<p class="hint">Active submissions with a recorded test or AI outcome for this target.</p>
+{% else %}
 <p class="hint">Each student's active attempt that the autograder recorded a test result for.</p>
+{% endif %}
 {% if target.submissions %}
 <div class="table-wrap">
 <table>
@@ -28,7 +33,7 @@
             <th>Student</th>
             <th>Submitted</th>
             <th>Latest test</th>
-            <th>AI feedback</th>
+            <th>{{ "AI grading" if ai_grading else "AI feedback" }}</th>
             <th class="num">Suggested score</th>
         </tr>
     </thead>
@@ -41,10 +46,10 @@
                 <div class="sub">{{ s.platform_submission_id }}</div>
             </td>
             <td class="nowrap">{{ s.submitted_at | when }}</td>
-            <td><span class="test {{ s.latest_test.status | lower }}">{{ s.latest_test.status }}</span></td>
-            <td><span class="badge {{ style }}">{{ label }}</span></td>
+            <td>{% if s.latest_test %}<span class="test {{ s.latest_test.status | lower }}">{{ s.latest_test.status }}</span>{% else %}<span class="sub">—</span>{% endif %}</td>
+            <td><span class="badge {{ style }}">{{ "Graded" if ai_grading and s.status.value == "DONE" else label }}</span></td>
             <td class="num">
-                {% if s.suggested_score is not none %}{{ s.suggested_score | number }}{% if target.max_score is not none %} / {{ target.max_score | number }}{% endif %}{% endif %}
+                {% if s.suggested_score is not none and (not ai_grading or s.status.value == "DONE") %}{{ s.suggested_score | number }}{% if target.max_score is not none %} / {{ target.max_score | number }}{% endif %}{% endif %}
             </td>
         </tr>
         {% endfor %}
@@ -52,6 +57,6 @@
 </table>
 </div>
 {% else %}
-<p class="empty">No test results recorded for this target yet.</p>
+<p class="empty">{{ "No test or AI results recorded for this target yet." if ai_grading else "No test results recorded for this target yet." }}</p>
 {% endif %}
 {% endblock %}
