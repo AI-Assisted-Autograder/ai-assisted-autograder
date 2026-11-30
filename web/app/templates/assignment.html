@@ -282,32 +282,48 @@
 </p>
 {% endif %}
 
-<section id="gradescope-integration" aria-labelledby="integration-heading">
-    <h2 id="integration-heading">Gradescope integration</h2>
-    {% if connector_error %}
-    <p class="hint">{{ connector_error }}</p>
-    {% endif %}
-    {% if connector_ready %}
-    <form class="form inline" method="post" action="/assignments/{{ assignment.id }}/connector.zip"
-          onsubmit="if (this.elements.max_calls) this.elements.max_calls.readOnly = true">
-        <input type="hidden" name="csrf_token" value="{{ token_csrf }}">
-        {% if connector_access is none %}
-        <label>Initial model call limit
-            <input type="number" name="max_calls" min="1" max="100000" value="{{ default_max_calls }}" required>
-        </label>
+<div class="assignment-integration">
+    <section class="card" id="ai-request-quota" aria-labelledby="quota-heading">
+        <h2 id="quota-heading">AI request quota</h2>
+        {% if quota_error %}<p class="form-error" role="alert">{{ quota_error }}</p>{% endif %}
+        {% if quota_access is not none %}
+        <dl class="meta">
+            <div><dt>Limit</dt><dd>{{ quota_access.max_calls }}</dd></div>
+            <div><dt>Used</dt><dd>{{ quota_access.used_calls }}</dd></div>
+            <div><dt>Remaining</dt><dd>{{ [0, quota_access.max_calls - quota_access.used_calls] | max }}</dd></div>
+        </dl>
+        <form class="form inline" method="post" action="/assignments/{{ assignment.id }}/ai-request-limit#ai-request-quota">
+            <input type="hidden" name="csrf_token" value="{{ token_csrf }}">
+            <label class="narrow">New limit
+                <input type="number" name="max_calls" min="1" max="100000" value="{{ quota_access.max_calls }}" required>
+            </label>
+            <button type="submit">Save limit</button>
+        </form>
+        {% else %}
+        <p class="empty">Quota unavailable.</p>
         {% endif %}
-        <button type="submit">Download connector ZIP</button>
-    </form>
-    <details>
-        <summary>Install in your autograder</summary>
-        <ol>
-            <li>Extract the connector ZIP beside <code>run_autograder</code>. Add <code>chmod 600 /autograder/source/assignment.token</code> to <code>setup.sh</code>.</li>
-            <li>In <code>run_autograder</code>, after writing the final <code>results/results.json</code>, run <code>python3 /autograder/source/gradescope_feedback.py || echo "AI feedback unavailable." &gt;&amp;2</code>.</li>
-            <li>Upload the combined autograder ZIP to this assignment in Gradescope.</li>
-        </ol>
-    </details>
-    {% endif %}
-</section>
+    </section>
+    <section class="card" id="gradescope-integration" aria-labelledby="integration-heading">
+        <h2 id="integration-heading">Gradescope integration</h2>
+        {% if connector_error %}
+        <p class="hint">{{ connector_error }}</p>
+        {% endif %}
+        {% if connector_ready %}
+        <form class="form inline" method="post" action="/assignments/{{ assignment.id }}/connector.zip">
+            <input type="hidden" name="csrf_token" value="{{ token_csrf }}">
+            <button type="submit">Download connector ZIP</button>
+        </form>
+        <details>
+            <summary>Install in your autograder</summary>
+            <ol>
+                <li>Extract the connector ZIP beside <code>run_autograder</code>. Add <code>chmod 600 /autograder/source/assignment.token</code> to <code>setup.sh</code>.</li>
+                <li>In <code>run_autograder</code>, after writing the final <code>results/results.json</code>, run <code>python3 /autograder/source/gradescope_feedback.py || echo "AI feedback unavailable." &gt;&amp;2</code>.</li>
+                <li>Upload the combined autograder ZIP to this assignment in Gradescope.</li>
+            </ol>
+        </details>
+        {% endif %}
+    </section>
+</div>
 
 <section id="api-cost" aria-labelledby="api-cost-heading">
 <div class="title-row">

@@ -178,6 +178,17 @@ form.form .rating-choices label.choice { align-items: center; gap: 0.3rem; }
 .tabs a[aria-current="page"] { background: var(--mode-bg); color: var(--mode-fg); }
 .title-row h2 { margin-bottom: 0.6rem; }
 
+/* Assignment quota and Gradescope integration */
+.assignment-integration {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+    gap: 0.8rem;
+    margin-top: 2rem;
+}
+.assignment-integration h2 { margin-top: 0; }
+.assignment-integration .meta + form, .assignment-integration details { margin-top: 0.6rem; }
+.assignment-integration details { overflow-wrap: anywhere; }
+
 /* Assignment API cost history */
 #api-cost { scroll-margin-top: 1rem; }
 .cost-ranges { flex-wrap: wrap; }

@@ -363,6 +363,12 @@ def connector_origin(request: Request, active: bool) -> str:
         raise HTTPException(503, "Set FEEDBACK_PUBLIC_BASE_URL to a valid backend origin reachable from Gradescope.") from None
 
 
+def check_assignment_csrf(request: Request, csrf_token: str) -> None:
+    expected = request.session.get("token_csrf")
+    if not expected or not secrets.compare_digest(expected.encode(), csrf_token.encode()):
+        raise HTTPException(403, "Your session changed. Reload the assignment page and try again.")
+
+
 def connector_archive(config: dict, raw_token: str) -> bytes:
     scripts = Path(local_client.__file__).parent
     output = io.BytesIO()
@@ -386,6 +392,7 @@ def assignment_page(
     context_error: str | None = None,
     context_form: dict | None = None,
     connector_error: str | None = None,
+    quota_error: str | None = None,
     ai_mode_error: str | None = None,
 ):
     try:
@@ -407,18 +414,18 @@ def assignment_page(
     cost_period = request.query_params.get("cost_range", "7d")
     if cost_period not in COST_PERIODS:
         cost_period = "7d"
-    cost_summary = access = None
+    cost_summary = quota_access = None
     connector_ready = False
     try:
         if store is not None:
+            quota_access = store.find_assignment_access(str(assignment_id)) or AssignmentAccess()
+            if "token_csrf" not in request.session:
+                request.session["token_csrf"] = secrets.token_urlsafe(32)
             cost_summary = store.cost_summary(str(assignment_id), period=cost_period)
-            access = store.find_assignment_access(str(assignment_id))
         connector_origin(request, config.is_active)
-        connector_ready = access is None or access.enabled
+        connector_ready = quota_access is not None and quota_access.enabled
         if not connector_ready:
             connector_error = "Connector access is disabled for this assignment."
-        if "token_csrf" not in request.session:
-            request.session["token_csrf"] = secrets.token_urlsafe(32)
     except HTTPException as error:
         connector_error = error.detail
     except StoreError:
@@ -434,8 +441,8 @@ def assignment_page(
             "cost_summary": cost_summary,
             "connector_error": connector_error,
             "connector_ready": connector_ready,
-            "connector_access": access,
-            "default_max_calls": AssignmentAccess().max_calls,
+            "quota_access": quota_access,
+            "quota_error": quota_error,
             "token_csrf": request.session.get("token_csrf", ""),
             "cost_period": cost_period,
             "cost_periods": COST_PERIODS,
@@ -482,6 +489,31 @@ def set_ai_mode(
     return see_other(f"/assignments/{assignment_id}/targets/new")
 
 
+@router.post("/assignments/{assignment_id}/ai-request-limit")
+def save_assignment_call_limit(
+    request: Request,
+    assignment_id: uuid.UUID,
+    max_calls: Annotated[int, Form(ge=1, le=100_000)],
+    csrf_token: Annotated[str, Form()] = "",
+    repo: IGradingRepository = Depends(get_repository),
+):
+    try:
+        check_assignment_csrf(request, csrf_token)
+        repo.get_assignment_config(assignment_id)
+        store = getattr(request.app.state, "feedback_store", None)
+        if store is None:
+            raise StoreError("state_unavailable")
+        store.set_assignment_call_limit(str(assignment_id), max_calls)
+    except NotFoundError:
+        return not_found(request, "That assignment does not exist.")
+    except HTTPException as error:
+        return assignment_page(request, repo, assignment_id, status_code=error.status_code, quota_error=error.detail)
+    except StoreError as error:
+        return assignment_page(request, repo, assignment_id, status_code=error.status_code,
+                               quota_error="The feedback service could not save the request limit.")
+    return see_other(f"/assignments/{assignment_id}#ai-request-quota")
+
+
 @router.post("/assignments/{assignment_id}/connector.zip")
 def download_assignment_connector(
     request: Request,
@@ -493,9 +525,7 @@ def download_assignment_connector(
     try:
         assignment = repo.get_assignment_config(assignment_id)
         origin = connector_origin(request, assignment.is_active)
-        expected = request.session.get("token_csrf")
-        if not expected or not secrets.compare_digest(expected.encode(), csrf_token.encode()):
-            raise HTTPException(403, "Your session changed. Download the connector again.")
+        check_assignment_csrf(request, csrf_token)
         token = repo.get_assignment_token(assignment_id)
         content = connector_archive(connector_config(origin, assignment), token)
         request.app.state.feedback_store.ensure_assignment_token(str(assignment_id), token, max_calls=max_calls)

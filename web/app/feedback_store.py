@@ -220,6 +220,19 @@ class JsonStore:
             raise StoreError("assignment_forbidden", 403)
         return access
 
+    def set_assignment_call_limit(self, assignment_id: str, max_calls: int) -> None:
+        with self._mutex:
+            self._ensure_open()
+            if type(max_calls) is not int or not 1 <= max_calls <= 100_000:
+                raise StoreError("invalid_call_limit", 422)
+            access = self._state.assignments.get(assignment_id)
+            if access is not None and access.max_calls == max_calls:
+                return
+            candidate = self._state.model_copy(deep=True)
+            candidate.assignments.setdefault(assignment_id, AssignmentAccess()).max_calls = max_calls
+            self._persist(candidate)
+            self._state = candidate
+
     def ensure_assignment_token(self, assignment_id: str, raw_token: str, *, max_calls: int | None = None) -> None:
         """Register the assignment's fixed database token, sharing any existing quota and history."""
         with self._mutex:
