@@ -174,18 +174,25 @@ Stop Web before editing its state file, preserve existing tokens, quota and
 request records, then restart. Do not reinitialize state. Existing request
 estimates keep their original prices.
 
-Default input/output rates use the Pitt AI Connect price table supplied on
-November 10, 2026. All amounts below are USD per million tokens:
+Pitt AI Connect input and output rates for Gemini 4 Carbon, Hydrogen, and Neon
+were recorded on November 29, 2026. The remaining rates were recorded on
+November 10, 2026. All amounts are USD per million tokens.
 
 | Model | Input | Cached input estimate | Output |
 | --- | ---: | ---: | ---: |
 | Gemini 4 Argon | 2.00 | 0.10 | 10.00 |
+| Gemini 4 Carbon | 2.00 | 0.10 through Nov 30, 0.20 from Dec 1 | 10.00 |
+| Gemini 4 Hydrogen | 1.50 | 0.075 | 7.50 |
+| Gemini 4 Neon | 3.00 | 0.15 | 15.00 |
 | Gemini 3.8 Flash | 0.75 | 0.075 | 3.75 |
 | Claude Sonnet 5.5 | 2.00 | 0.10 | 10.00 |
 | Claude Opus 5.5 | 4.00 | 0.20 | 20.00 |
 | GPT-6.1 Sol | 2.00 | 0.10 | 10.00 |
 | GPT-6 Luna | 0.10 | 0.01 | 0.50 |
 
+The cached input estimates for Carbon, Hydrogen, and Neon use Google Cloud's
+global Standard cache-read rates. Carbon's December 1, 2026 adjustment applies
+only to cached input. [Google Cloud pricing](https://cloud.google.com/model-garden/pricing)
 
 GPT estimates also use the default 30-minute cache-write rates: $2.50 for Sol
 and $0.125 for Luna. Reported reads and writes are subtracted from ordinary input

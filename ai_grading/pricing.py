@@ -33,7 +33,7 @@ class RequestAccounting(BaseModel):
 
 
 def default_model_prices() -> list[ModelPrice]:
-    """Pitt's listed input/output rates supplied on 2026-11-10; public cache estimates."""
+    """Dated Pitt input and output rates with public cache price estimates."""
     common = {"engine": "pitt", "effective_from": date(2026, 11, 10)}
     google_basis = ("Pitt listed input/output (2026-11-10); Google Cloud public cache-read rates; "
                     "no assumed future price changes")
@@ -41,11 +41,31 @@ def default_model_prices() -> list[ModelPrice]:
                        "no regional surcharge")
     openai_basis = ("Pitt listed input/output (2026-11-10); OpenAI Standard public cache-read "
                     "and default 30-minute cache-write rates; short-context estimate")
+    google_nov29 = {
+        "engine": "pitt",
+        "effective_from": date(2026, 11, 29),
+        "basis": "Pitt listed input/output and Google Cloud Standard Global cache-read estimate (2026-11-29)",
+    }
     return [
         ModelPrice(**common, model="@pitt-ai-connect-google-vertex/gemini-4-argon",
                    response_model="gemini-4-argon", basis=google_basis,
                    input_per_million=Decimal("2"), cached_input_per_million=Decimal("0.10"),
                    output_per_million=Decimal("10")),
+        ModelPrice(**google_nov29, model="@pitt-ai-connect-google-vertex/gemini-4-carbon",
+                   response_model="gemini-4-carbon", input_per_million=Decimal("2"),
+                   cached_input_per_million=Decimal("0.10"), output_per_million=Decimal("10")),
+        ModelPrice(engine="pitt", model="@pitt-ai-connect-google-vertex/gemini-4-carbon",
+                   response_model="gemini-4-carbon", effective_from=date(2026, 12, 1),
+                   input_per_million=Decimal("2"), cached_input_per_million=Decimal("0.20"),
+                   output_per_million=Decimal("10"),
+                   basis=("Pitt listed input/output (2026-11-29) and Google Cloud Standard Global "
+                          "cache-read rate effective 2026-12-01")),
+        ModelPrice(**google_nov29, model="@pitt-ai-connect-google-vertex/gemini-4-hydrogen",
+                   response_model="gemini-4-hydrogen", input_per_million=Decimal("1.50"),
+                   cached_input_per_million=Decimal("0.075"), output_per_million=Decimal("7.50")),
+        ModelPrice(**google_nov29, model="@pitt-ai-connect-google-vertex/gemini-4-neon",
+                   response_model="gemini-4-neon", input_per_million=Decimal("3"),
+                   cached_input_per_million=Decimal("0.15"), output_per_million=Decimal("15")),
         ModelPrice(**common, model="@pitt-ai-connect-google-vertex/gemini-3.8-flash",
                    response_model="gemini-3.8-flash", basis=google_basis,
                    input_per_million=Decimal("0.75"), cached_input_per_million=Decimal("0.075"),

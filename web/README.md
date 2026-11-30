@@ -417,10 +417,9 @@ combined Web service on loopback port 8000.
 
 ### Change engine or model
 
-Signed-in instructors can use **AI settings** (`/settings/ai`) to switch all
-assignments between Pitt Gemini 4 Argon, Gemini 3.8 Flash, Claude Sonnet 5.5,
-Claude Opus 5.5, GPT-6.1 Sol and GPT-6 Luna. The saved vendor follows the selected
-model (`GOOGLE`, `ANTHROPIC` or `OPENAI`). **Save settings**
+Signed-in instructors use **AI settings** (`/settings/ai`) to select one Pitt
+model for all assignments. The available models and their vendors come from
+[`PITT_MODELS`](app/pitt_settings.py). **Save settings**
 saves the model and shared API key together. An empty key field restores the
 server's `PITT_API_KEY`; a nonempty field replaces the shared key. Saved keys are
 never returned to the browser: the page displays a fixed `********` marker and
@@ -435,8 +434,8 @@ stores only encrypted credentials; it preserves the selected model and uses the
 server key until a custom key is saved. Web switches update the Pitt allowlist
 under the existing state lock, preserving quotas and request history. New requests
 use the saved settings immediately; existing requests and replays retain their
-original attempt. Missing default prices for all six choices are added at the
-same time; custom schedules and historical cost snapshots are preserved. The
+original attempt. The backend adds missing default prices for the configured
+models and preserves custom schedules and historical cost snapshots. The
 previous untouched Argon default schedule is replaced with the supplied Pitt
 rate, without an assumed future increase. See the [price estimates](../ai_grading/README.md#estimated-api-cost)
 for the Pitt input/output rates and separate public cache-rate assumptions.

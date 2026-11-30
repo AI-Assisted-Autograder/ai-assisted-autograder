@@ -9,6 +9,9 @@ from app.config import settings
 
 PITT_MODELS = {
     "@pitt-ai-connect-google-vertex/gemini-4-argon": {"label": "Gemini 4 Argon", "provider": "GOOGLE"},
+    "@pitt-ai-connect-google-vertex/gemini-4-carbon": {"label": "Gemini 4 Carbon", "provider": "GOOGLE"},
+    "@pitt-ai-connect-google-vertex/gemini-4-hydrogen": {"label": "Gemini 4 Hydrogen", "provider": "GOOGLE"},
+    "@pitt-ai-connect-google-vertex/gemini-4-neon": {"label": "Gemini 4 Neon", "provider": "GOOGLE"},
     "@pitt-ai-connect-google-vertex/gemini-3.8-flash": {"label": "Gemini 3.8 Flash", "provider": "GOOGLE"},
     "@pitt-ai-connect/us.anthropic.claude-sonnet-5-5": {"label": "Claude Sonnet 5.5", "provider": "ANTHROPIC"},
     "@pitt-ai-connect/us.anthropic.claude-opus-5-5": {"label": "Claude Opus 5.5", "provider": "ANTHROPIC"},
