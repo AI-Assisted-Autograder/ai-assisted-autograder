@@ -362,7 +362,7 @@
     <div><dt>Priced requests</dt><dd>{{ cost_summary.priced_requests }}</dd></div>
     <div><dt>Unpriced requests</dt><dd>{{ cost_summary.unpriced_requests }}</dd></div>
     <div><dt>Pending requests</dt><dd>{{ cost_summary.pending_requests }}</dd></div>
-    {% if cost_summary.tracking_since %}<div><dt>Tracking since</dt><dd>{{ cost_summary.tracking_since | when("UTC") }}</dd></div>{% endif %}
+    {% if cost_summary.tracking_since %}<div><dt>Tracking since</dt><dd>{{ cost_summary.tracking_since | when }}</dd></div>{% endif %}
 </dl>
 {% set chart = cost_summary.chart %}
 {% if cost_summary.priced_requests or cost_summary.unpriced_requests or cost_summary.pending_requests %}
@@ -375,7 +375,7 @@
     <div class="cost-chart-scroll">
         <svg viewBox="0 0 900 252" role="group" aria-labelledby="cost-chart-title cost-chart-description">
             <title id="cost-chart-title">{{ cost_periods[cost_period] }}: estimated API cost by {{ chart.granularity }}</title>
-            <desc id="cost-chart-description">Each bar shows priced requests in UTC. Amber dots mark periods with unpriced or pending requests. Select a bar to read its amount and request counts below the chart.</desc>
+            <desc id="cost-chart-description">Each bar shows priced requests in Pittsburgh time. Amber dots mark periods with unpriced or pending requests. Select a bar to read its amount and request counts below the chart.</desc>
             {% for percent in ((100, 50, 0) if axis_max > 0 else (0,)) %}
             {% set y = 208 - percent * 180 / 100 %}
             <line x1="100" y1="{{ y }}" x2="880" y2="{{ y }}" class="cost-grid" aria-hidden="true" />
@@ -385,7 +385,7 @@
             {% set x = 100 + loop.index0 * step %}
             {% set height = (bucket.estimated_cost_usd | decimal) / scale * 180 %}
             {% set detail %}
-                {{ bucket.start | when("UTC") }} – {{ bucket.end | when("UTC") }}:
+                {{ bucket.start | when }} – {{ bucket.end | when }}:
                 {% if bucket.priced_requests %}
                     {{ bucket.estimated_cost_usd | usd }}{% if bucket.unpriced_requests or bucket.pending_requests %} (partial){% endif %};
                 {% elif bucket.unpriced_requests or bucket.pending_requests %}
@@ -395,7 +395,7 @@
                 {% endif %}
                 {{ bucket.priced_requests }} priced, {{ bucket.unpriced_requests }} unpriced, {{ bucket.pending_requests }} pending.
                 {% if cost_summary.tracking_since and bucket.start < cost_summary.tracking_since %}
-                    Cost tracking began {{ cost_summary.tracking_since | when("UTC") }}.
+                    Cost tracking began {{ cost_summary.tracking_since | when }}.
                 {% endif %}
             {% endset %}
             {% set detail = detail.split() | join(' ') %}
@@ -408,7 +408,7 @@
                 {% endif %}
             </g>
             {% if (loop.index0 % label_every == 0 and count - 1 - loop.index0 >= label_every) or loop.last %}
-            <text x="{{ x + step / 2 }}" y="240" text-anchor="middle" class="cost-axis" aria-hidden="true">{{ bucket.start.strftime('%H:%M' if chart.granularity == 'hour' else '%b %Y' if chart.granularity == 'month' else '%b %d') }}</text>
+            <text x="{{ x + step / 2 }}" y="240" text-anchor="middle" class="cost-axis" aria-hidden="true">{{ bucket.start | when(fmt='%H:%M %Z' if chart.granularity == 'hour' else '%b %Y' if chart.granularity == 'month' else '%b %d') }}</text>
             {% endif %}
             {% endfor %}
         </svg>

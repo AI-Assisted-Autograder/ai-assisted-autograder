@@ -31,7 +31,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.feedback_assignment import connector_config
 from app.feedback_config import AI_MODE_BEHAVIORS, AssignmentAccess, RubricInput
-from app.feedback_store import COST_PERIODS, StoreError
+from app.feedback_store import COST_PERIODS, PITTSBURGH_TIMEZONE, StoreError
 from app.models import AI_MODES, GRADING_MODES, TARGET_KINDS
 from app.pitt_settings import PITT_MODELS, encrypt_pitt_key, resolve_form_key, validate_pitt_model
 from app.repository import (
@@ -57,12 +57,12 @@ def get_repository() -> IGradingRepository:
     return _repository
 
 
-def when(value: datetime | None, zone: str = "America/New_York") -> str:
+def when(value: datetime | None, zone: str = PITTSBURGH_TIMEZONE, fmt: str = "%Y-%m-%d %H:%M %Z") -> str:
     if value is None:
         return ""
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M %Z")
+    return value.astimezone(ZoneInfo(zone)).strftime(fmt)
 
 
 def number(value: Decimal | None) -> str:

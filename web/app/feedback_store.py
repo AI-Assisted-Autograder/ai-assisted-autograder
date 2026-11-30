@@ -17,12 +17,14 @@ import threading
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ai_grading.models import TokenUsage
 from ai_grading.pricing import ModelPrice, RequestAccounting, default_model_prices, estimate_cost, select_price
 from .feedback_config import AssignmentAccess, BackendConfig, RequestRecord, State, TokenRecord
 
 
+PITTSBURGH_TIMEZONE = "America/New_York"
 COST_PERIODS = {
     "24h": "Last 24h",
     "7d": "Last 7 days",
@@ -284,7 +286,7 @@ class JsonStore:
             return accounting.model_copy(deep=True)
 
     def cost_summary(self, assignment_id: str, *, period: str | None = None) -> dict[str, Any] | None:
-        """Summarize recorded costs, optionally grouped by request start time in UTC."""
+        """Group request costs by elapsed hour or Pittsburgh calendar day, week, or month."""
         if period is not None and period not in COST_PERIODS:
             raise ValueError("invalid cost period")
         with self._mutex:
@@ -313,8 +315,11 @@ class JsonStore:
                                    "30d": timedelta(days=30)}[period]
                     granularity = "hour" if period == "24h" else "day"
 
+                # UTC hour keys keep the two 1 a.m. hours distinct when daylight saving time ends.
+                bucket_zone = timezone.utc if granularity == "hour" else ZoneInfo(PITTSBURGH_TIMEZONE)
+
                 def bucket_start(value: datetime) -> datetime:
-                    value = value.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+                    value = value.astimezone(bucket_zone).replace(minute=0, second=0, microsecond=0)
                     if granularity == "hour":
                         return value
                     value = value.replace(hour=0)
@@ -331,7 +336,8 @@ class JsonStore:
                         next_start = cursor + {"hour": timedelta(hours=1), "day": timedelta(days=1),
                                                "week": timedelta(days=7)}[granularity]
                     buckets[cursor] = {
-                        "start": max(cursor, start), "end": min(next_start, end),
+                        "start": max(cursor, start).astimezone(timezone.utc),
+                        "end": min(next_start, end).astimezone(timezone.utc),
                         "estimated_cost_usd": Decimal(0), "priced_requests": 0,
                         "unpriced_requests": 0, "pending_requests": 0,
                     }

@@ -145,7 +145,8 @@ cumulative estimate across submissions and reruns. Polling and intentional
 request replay do not add cost. Functional scores are unaffected.
 
 The assignment detail page defaults to the last 7 days. Its total and bar chart
-cover the selected range, using the time each request started in UTC. The last
+cover the selected range, using the time each request started in Pittsburgh
+(`America/New_York`, with daylight saving time). The last
 24 hours are grouped by hour, and the last 7 or 30 days by day. **All time**
 starts with the assignment's first recorded request and groups costs by day,
 week, or month according to the length of its history.
