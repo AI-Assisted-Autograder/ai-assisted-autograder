@@ -79,7 +79,7 @@ def validate_backend_url(value: str) -> str:
 
 
 def read_assignment_token(path: str | Path) -> str:
-    """Read a private, regular token file without following its symlink."""
+    """Read an assignment token from a regular file without following symlinks."""
     descriptor = None
     try:
         before = os.lstat(path)
@@ -91,11 +91,10 @@ def read_assignment_token(path: str | Path) -> str:
         info = os.fstat(descriptor)
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_mode & 0o077
             or (hasattr(os, "geteuid") and info.st_uid != os.geteuid())
             or (info.st_dev, info.st_ino) != (before.st_dev, before.st_ino)
         ):
-            raise ClientError("Assignment token file must be owned by you with mode 600 (or 400).")
+            raise ClientError("Assignment token file must be a regular file owned by you.")
         if info.st_size > 1024:
             raise ClientError("Assignment token file is invalid.")
         token = os.read(descriptor, 1025).decode("ascii").strip()
@@ -103,7 +102,7 @@ def read_assignment_token(path: str | Path) -> str:
             raise ClientError("Assignment token file is invalid.")
         return token
     except (OSError, UnicodeError):
-        raise ClientError("Cannot read a private assignment token file; run the local initializer.") from None
+        raise ClientError("Cannot read the assignment token file.") from None
     finally:
         if descriptor is not None:
             os.close(descriptor)

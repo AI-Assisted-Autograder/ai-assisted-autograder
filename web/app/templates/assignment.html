@@ -330,7 +330,7 @@
         <details>
             <summary>Install in your autograder</summary>
             <ol>
-                <li>Extract the connector ZIP beside <code>run_autograder</code>. Add <code>chmod 600 /autograder/source/assignment.token</code> to <code>setup.sh</code>.</li>
+                <li>Extract the connector ZIP and place its files beside <code>run_autograder</code>.</li>
                 <li>In <code>run_autograder</code>, after writing the final <code>results/results.json</code>, run <code>python3 /autograder/source/gradescope_feedback.py || echo "AI feedback unavailable." &gt;&amp;2</code>.</li>
                 <li>Upload the combined autograder ZIP to this assignment in Gradescope.</li>
             </ol>
