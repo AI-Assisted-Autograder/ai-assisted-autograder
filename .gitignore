@@ -1,6 +1,7 @@
 # macOS metadata
 .DS_Store
 
+autograders/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
