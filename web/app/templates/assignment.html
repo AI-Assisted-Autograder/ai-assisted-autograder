@@ -328,11 +328,22 @@
             <button type="submit">Download connector ZIP</button>
         </form>
         <details>
-            <summary>Install in your autograder</summary>
+            <summary>Install the AI connector</summary>
             <ol>
-                <li>Extract the connector ZIP and place its files beside <code>run_autograder</code>.</li>
-                <li>In <code>run_autograder</code>, after writing the final <code>results/results.json</code>, run <code>python3 /autograder/source/gradescope_feedback.py || echo "AI feedback unavailable." &gt;&amp;2</code>.</li>
-                <li>Upload the combined autograder ZIP to this assignment in Gradescope.</li>
+                <li>Download and extract the connector ZIP. Place its files beside <code>run_autograder</code> and make sure Python 3 is available in the autograder environment.</li>
+                <li>
+                    <p>Add this snippet near the top of <code>run_autograder</code>, before grading starts. Your grader should finish writing <code>/autograder/results/results.json</code> before the script exits. The hook runs on normal completion and early exits, and preserves the original exit status.</p>
+                    <pre><code class="wrap">append_ai_feedback() {
+    local grading_status=$?
+    python3 /autograder/source/gradescope_feedback.py ||
+        echo "AI feedback unavailable." &gt;&amp;2
+    exit "$grading_status"
+}
+
+trap append_ai_feedback EXIT</code></pre>
+                    <p>If <code>run_autograder</code> already has an <code>EXIT</code> trap, add the connector call to the existing handler after any final updates to the report.</p>
+                </li>
+                <li>Package the autograder and connector files together and upload the combined ZIP to the Gradescope assignment.</li>
             </ol>
         </details>
         {% endif %}
