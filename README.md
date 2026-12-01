@@ -46,3 +46,30 @@ its scheduling and browser implementation are separate.
 [View the full-size component diagram](docs/architecture/rendered/01-component.png)
 
 For detailed design information, see the [Architecture Documentation](docs/architecture)
+
+## Getting Started
+
+### Hosted Application
+
+The application is currently hosted at:
+
+[http://129.159.191.169:8000](http://129.159.191.169:8000)
+
+**Note:** The hosted application currently uses HTTP rather than HTTPS. Do not enter sensitive information or reuse important passwords.
+
+### Run Locally
+
+To run the application locally:
+
+1. Install Docker and Docker Compose.
+2. Clone the repository.
+3. Follow the [Web Application Quick Start](web/README.md).
+
+The web application README covers environment configuration, starting the application, initializing sample data, and creating a local instructor account.
+
+### Additional Documentation
+
+- [Web Application README](web/README.md)
+- [Integration README](integration/README.md)
+- [AI Grading README](ai_grading/README.md)
+- [Tests README](tests/README.md)
