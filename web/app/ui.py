@@ -37,12 +37,14 @@ from app.pitt_settings import PITT_MODELS, encrypt_pitt_key, resolve_form_key, v
 from app.repository import (
     Action,
     ConflictError,
+    FeedbackDetail,
     IGradingRepository,
     NotFoundError,
     SqlGradingRepository,
+    TargetDetail,
     TargetStatus,
 )
-from app.repository.base import REVIEW_COMMENT_LIMIT, REVIEW_RATINGS
+from app.repository.base import REVIEW_COMMENT_LIMIT, REVIEW_RATINGS, feedback_sort_key
 from app.target_extractor import extract_targets
 
 # Every page here needs a signed-in instructor; /login itself is in app.auth.
@@ -1003,6 +1005,22 @@ def target(
     return templates.TemplateResponse(request, "target.html", {"target": detail})
 
 
+def feedback_for_display(target: TargetDetail) -> list[FeedbackDetail]:
+    ranked = sorted(
+        target.feedback,
+        key=lambda response: (
+            response.is_selected and not target.feedback_history_only,
+            response.generated_at,
+            response.id,
+        ),
+        reverse=True,
+    )
+    by_model: dict[str, FeedbackDetail] = {}
+    for response in ranked:
+        by_model.setdefault(response.model_name, response)
+    return sorted(by_model.values(), key=feedback_sort_key)
+
+
 def submission_page(
     request: Request,
     repo: IGradingRepository,
@@ -1017,6 +1035,7 @@ def submission_page(
         return not_found(request, "That submission does not exist.")
     return templates.TemplateResponse(request, "submission.html", {
         "submission": detail,
+        "feedback_by_target": {target.identifier: feedback_for_display(target) for target in detail.targets},
         "review_error": review_error,
         "REVIEW_RATINGS": REVIEW_RATINGS,
         "REVIEW_COMMENT_LIMIT": REVIEW_COMMENT_LIMIT,

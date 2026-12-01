@@ -35,13 +35,12 @@
 
     <h3>Tests</h3>
     {% if t.test_results %}
+    {% set r = t.test_results[-1] %}
     <ul class="tests">
-        {% for r in t.test_results %}
         <li>
             <span class="test {{ r.status | lower }}">{{ r.status }}</span>
             {% if r.functional_test_feedback %}<code class="wrap">{{ r.functional_test_feedback }}</code>{% endif %}
         </li>
-        {% endfor %}
     </ul>
     {% else %}
     <p class="empty">No test results reported. The test suite only reports them if it calls <code>add_test_result</code>.</p>
@@ -67,9 +66,11 @@
     </div>
     {% endif %}
 
-    {% if t.feedback %}
+    {% set responses = feedback_by_target[t.identifier] %}
+    {% if responses %}
+    {% set failed_review = review_error and review_error[0] in t.feedback | map(attribute='id') %}
     {% if t.feedback_history_only %}
-    <details{% if review_error and review_error[0] in t.feedback | map(attribute='id') %} open{% endif %}>
+    <details{% if failed_review %} open{% endif %}>
         <summary>Previous feedback</summary>
     {% elif t.selection_reason or t.score_spread is not none or t.agreement_score is not none %}
     <p class="sub">
@@ -78,8 +79,11 @@
         {% if t.agreement_score is not none %}Agreement {{ t.agreement_score | number }}.{% endif %}
     </p>
     {% endif %}
+    {% if failed_review and review_error[0] not in responses | map(attribute='id') %}
+    <p class="form-error">{{ review_error[1] }}</p>
+    {% endif %}
     <div class="responses">
-        {% for f in t.feedback %}
+        {% for f in responses %}
         {% set current_selection = f.is_selected and not t.feedback_history_only %}
         <article class="response{% if current_selection %} selected{% endif %}" id="feedback-{{ f.id }}">
             <header>
