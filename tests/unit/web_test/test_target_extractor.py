@@ -156,3 +156,100 @@ ai_not_needed("Calculator")
 ai_not_needed("calculator.py")
 ''')
     assert [target.inferred_kind for target in result.targets] == ["METHOD", "CLASS", "FILE"]
+
+
+def test_resolves_module_constants_inside_nested_functions():
+    source = '''
+TARGET = "calculator.py:add"
+
+def report():
+    def nested_report():
+        add_test_result(TARGET, "PASS", None)
+
+    nested_report()
+'''
+    result = extract_targets(source)
+
+    assert [target.identifier for target in result.targets] == [
+        "calculator.py:add"
+    ]
+    assert result.unresolved == ()
+
+
+def test_reporting_calls_inside_try_block_are_unresolved():
+    source = '''
+try:
+    add_test_result("calculator.py:add", "PASS", None)
+except Exception:
+    pass
+'''
+    result = extract_targets(source)
+
+    assert result.targets == ()
+    assert result.unresolved == (3,)
+
+
+def test_reporting_calls_inside_loop_are_extracted():
+    source = '''
+for test in tests:
+    add_test_result("calculator.py:add", "PASS", None)
+'''
+    result = extract_targets(source)
+
+    assert [target.identifier for target in result.targets] == [
+        "calculator.py:add"
+    ]
+    assert result.unresolved == ()
+
+
+def test_empty_target_identifier_is_unresolved():
+    result = extract_targets('ai_not_needed("")')
+
+    assert result.targets == ()
+    assert result.unresolved == (1,)
+
+
+def test_whitespace_only_target_identifier_is_unresolved():
+    result = extract_targets('add_test_result("   ", "PASS", None)')
+
+    assert result.targets == ()
+    assert result.unresolved == (1,)
+
+
+def test_extracts_multiple_distinct_calls_on_same_line():
+    source = '''
+ai_not_needed("calculator.py:add"); add_test_result("calculator.py:subtract", "PASS", None)
+'''
+    result = extract_targets(source)
+
+    assert [target.identifier for target in result.targets] == [
+        "calculator.py:add",
+        "calculator.py:subtract",
+    ]
+
+
+def test_does_not_execute_uploaded_python_source(tmp_path):
+    marker = tmp_path / "should_not_exist.txt"
+
+    source = f'''
+from pathlib import Path
+
+Path({str(marker)!r}).write_text("executed")
+ai_not_needed("calculator.py:add")
+'''
+
+    result = extract_targets(source)
+
+    assert [target.identifier for target in result.targets] == [
+        "calculator.py:add"
+    ]
+    assert not marker.exists()
+
+
+def test_non_string_source_returns_error():
+    result = extract_targets(None)
+
+    assert result.targets == ()
+    assert result.unresolved == ()
+    assert result.errors
+

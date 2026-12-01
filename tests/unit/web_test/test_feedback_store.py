@@ -101,3 +101,24 @@ def test_atomic_write_does_not_leave_temporary_file_on_failure(
 
     assert not path.exists()
     assert list(tmp_path.glob(".state.json.*")) == []
+
+
+def test_atomic_write_preserves_existing_file_on_replace_failure(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "state.json"
+    original = b'{"schema_version": 4, "status": "valid"}'
+    replacement = b'{"schema_version": 4, "status": "updated"}'
+
+    path.write_bytes(original)
+
+    def fail_replace(source, destination):
+        raise OSError("simulated filesystem failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError):
+        atomic_write(path, replacement)
+
+    assert path.read_bytes() == original
+    assert list(tmp_path.glob(".state.json.*")) == []

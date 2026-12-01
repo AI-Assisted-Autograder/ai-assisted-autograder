@@ -13,6 +13,9 @@ from ai_grading.ResultsPackager import FeedbackItem, FeedbackPackage, ResultsPac
 from ai_grading.models import (
     FeedbackRequest, GradingTarget, Rubric, TargetKind,
 )
+from ai_grading.AIGradingComponent import RetryExhaustedError
+from ai_grading.ILLMProvider.ILLMProvider import ProviderError
+import pytest
 
 
 def test_submission_source_is_resolved_prompted_graded_and_spliced(tmp_path):
@@ -80,3 +83,106 @@ def test_nightly_deferral_preserves_functional_results(tmp_path):
     assert persisted["tests"][0] == functional
     assert persisted["tests"][1]["name"] == "AI Feedback Deferred"
     assert persisted["tests"][1]["max_score"] == 0
+
+
+def test_provider_failure_preserves_functional_results(tmp_path):
+    submission = tmp_path / "submission"
+    submission.mkdir()
+
+    (submission / "calculator.py").write_text(
+        "def add(a, b):\n    return a - b\n",
+        encoding="utf-8",
+    )
+
+    resolved = FileResolver().resolve(
+        "calculator.py",
+        TargetKind.FILE,
+        "python",
+        submission,
+    )
+
+    request = FeedbackRequest(
+        target=GradingTarget(
+            identifier="calculator.py",
+            kind=TargetKind.FILE,
+            max_score=10,
+        ),
+        rubric=Rubric(
+            criteria_text="The add function must return the sum."
+        ),
+        resolved=resolved,
+        functional_test_feedback=(
+            "FAIL: add(2, 3) returned -1, expected 5.",
+        ),
+    )
+
+    # Ensure source resolution and prompt construction still work.
+    prompt = PromptBuilder().prepare(request)
+    assert "calculator.py" in prompt.context
+
+    class FailingProvider:
+        name = "FAILING"
+        model = "test-provider"
+
+        def __init__(self):
+            self.calls = 0
+
+        def generate_feedback(self, request):
+            self.calls += 1
+            raise ProviderError(
+                "temporary_error",
+                "Simulated provider outage",
+                retryable=True,
+            )
+
+    provider = FailingProvider()
+
+    component = AIGradingComponent(
+        [provider],
+        retry_policy=RetryPolicy(
+            max_attempts=3,
+            initial_delay=0,
+        ),
+    )
+
+    with pytest.raises(RetryExhaustedError):
+        component.grade(request)
+
+    assert provider.calls == 3
+
+    # Preserve the instructor's original functional results.
+    results_path = tmp_path / "results.json"
+
+    original = {
+        "score": 5,
+        "tests": [
+            {
+                "name": "Functional: add",
+                "score": 5,
+                "max_score": 5,
+                "output": "Expected 5",
+            }
+        ],
+    }
+
+    results_path.write_text(json.dumps(original), encoding="utf-8")
+
+    packager = ResultsPackager()
+    results = packager.parse(results_path)
+
+    updated = packager.append_error(
+        results,
+        "AI grading unavailable after repeated provider failures.",
+    )
+
+    packager.write(results_path, updated)
+
+    persisted = json.loads(results_path.read_text(encoding="utf-8"))
+
+    assert persisted["score"] == 5
+    assert persisted["tests"][0] == original["tests"][0]
+
+    assert persisted["tests"][1]["name"] == "AI Feedback Unavailable"
+    assert persisted["tests"][1]["score"] == 0
+    assert persisted["tests"][1]["max_score"] == 0
+    assert "repeated provider failures" in persisted["tests"][1]["output"]

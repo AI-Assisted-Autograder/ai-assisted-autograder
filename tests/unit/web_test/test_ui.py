@@ -655,3 +655,63 @@ def test_python_target_import_upload_page_is_linked_from_assignment(client, repo
     aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="import-link", name="Import test")
     assert f"/assignments/{aid}/targets/import" in client.get(f"/assignments/{aid}").text
     assert client.get(f"/assignments/{aid}/targets/import").status_code == 200
+
+
+def test_python_target_import_does_not_execute_uploaded_code(
+    client, repo, tmp_path
+):
+    aid = repo.add_assignment(
+        "IMMEDIATE",
+        platform_assignment_id="import-security",
+        name="Import security test",
+    )
+
+    marker = tmp_path / "should_not_exist.txt"
+
+    source = f'''
+from pathlib import Path
+
+Path({str(marker)!r}).write_text("executed")
+ai_not_needed("calculator.py:add")
+'''
+
+    response = client.post(
+        f"/assignments/{aid}/targets/import",
+        files={
+            "autograder_file": (
+                "malicious_autograder.py",
+                source,
+                "text/x-python",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert "calculator.py:add" in response.text
+    assert not marker.exists()
+
+    # Previewing must not create database targets.
+    assert not repo.get_assignment_config(aid).targets
+
+
+def test_python_target_import_rejects_invalid_python_syntax(client, repo):
+    aid = repo.add_assignment(
+        "IMMEDIATE",
+        platform_assignment_id="import-syntax",
+        name="Import syntax test",
+    )
+
+    response = client.post(
+        f"/assignments/{aid}/targets/import",
+        files={
+            "autograder_file": (
+                "broken_autograder.py",
+                "def broken(:\n    pass",
+                "text/x-python",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert "Syntax error" in response.text
+    assert not repo.get_assignment_config(aid).targets

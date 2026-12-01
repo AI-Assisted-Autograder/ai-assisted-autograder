@@ -213,3 +213,91 @@ def test_endpoint_rejects_mismatched_submission_and_bad_body(api):
 def test_endpoint_refuses_an_inactive_assignment(api):
     api.repo.assignments[api.aid].is_active = False
     assert post(api, body()).status_code == 403
+
+def test_empty_results_report_all_expected_tests_as_missing():
+    t = target(expected_tests=["test_add", "test_subtract"])
+
+    result = target_outcome(t, [])
+
+    assert result.status == "ERROR"
+    assert result.message == (
+        "Missing from the run: test_add, test_subtract"
+    )
+
+
+def test_multiple_evidence_sources_combine_matching_rows():
+    t = target(evidence_sources=[
+        source(r"^add:"),
+        source(r"^subtract:"),
+    ])
+
+    tests = [
+        row("add: positive"),
+        row("subtract: positive"),
+        row("multiply: positive"),
+    ]
+
+    result = target_outcome(t, tests)
+
+    assert result.status == "PASS"
+    assert result.message is None
+
+
+def test_unknown_status_with_valid_score_is_still_an_error():
+    t = target(evidence_sources=[source()])
+
+    result = target_outcome(
+        t,
+        [row("add: positive", "running", score=1, max_score=1)],
+    )
+
+    assert result.status == "ERROR"
+    assert "add: positive" in result.message
+
+
+def test_failure_message_includes_multiple_failing_tests():
+    t = target(evidence_sources=[source()])
+
+    result = target_outcome(
+        t,
+        [
+            row("add: positive", "passed"),
+            row("add: negative", "failed", "Expected -1"),
+            row("add: zero", "failed", "Expected 0"),
+        ],
+    )
+
+    assert result.status == "FAIL"
+    assert "add: negative: Expected -1" in result.message
+    assert "add: zero: Expected 0" in result.message
+
+
+def test_duplicate_expected_test_names_do_not_duplicate_results():
+    t = target(expected_tests=["test_add", "test_add"])
+
+    result = target_outcome(
+        t,
+        [row("test_add", "passed")],
+    )
+
+    assert result.status == "PASS"
+    assert result.message is None
+
+
+def test_functional_target_does_not_opt_out_when_visible_test_fails():
+    t = target(
+        behavior="functional_test_feedback",
+        evidence_sources=[source()],
+    )
+
+    result = target_outcome(
+        t,
+        [
+            row("add: visible", "failed", visibility="visible"),
+            row("add: hidden", "failed", visibility="hidden"),
+        ],
+        visibility="hidden",
+    )
+
+    assert result.status == "FAIL"
+    assert result.ai_needed is True
