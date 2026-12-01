@@ -132,6 +132,7 @@ TEST_RESULTS_MAX_BYTES = 2_097_152
 # The connector leaves five seconds to receive and write the final results.
 GRADING_REPLAY_GRACE_SECONDS = 2
 GRADING_HEARTBEAT_SECONDS = 5
+GRADING_TIME_BUDGET_ERROR = "The AI time budget was exhausted."
 # One-byte heartbeats over the hook's entire 300-second lifetime.
 GRADING_HEARTBEAT_BYTES = 1 + 300 // GRADING_HEARTBEAT_SECONDS
 
@@ -432,12 +433,9 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             ),
         )
 
-    def persist_failure(assignment_id, assignment, payload, target, message):
-        if grading_repository is None or payload.submission is None:
-            return
+    def persist_failure(submission_id, target_name, message):
         try:
-            submission_id = db_submission(assignment_id, payload.submission)
-            grading_repository.mark_target_failed(submission_id, target.identifier, message)
+            grading_repository.mark_target_failed(submission_id, target_name, message)
         except Exception:
             LOG.warning("feedback_failure_not_recorded", exc_info=True)
 
@@ -556,9 +554,9 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             # Only cancellation of the job itself interrupts generation; an HTTP
             # disconnect cannot cancel the independently tracked job.
             store.fail(assignment_id, rid, code="upstream_timeout")
-            if payload.submission is not None and grading_repository is not None:
+            if submission_id is not None:
                 await asyncio.to_thread(
-                    persist_failure, assignment_id, assignment, payload, target, "upstream_timeout",
+                    persist_failure, submission_id, target.identifier, "upstream_timeout",
                 )
             raise
         except TimeoutError:
@@ -575,9 +573,9 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             store.fail(assignment_id, rid, code=code)
         except Exception:
             failed_to_save_request = True
-        if payload.submission is not None and grading_repository is not None:
+        if submission_id is not None:
             await asyncio.to_thread(
-                persist_failure, assignment_id, assignment, payload, target, code,
+                persist_failure, submission_id, target.identifier, code,
             )
         if failed_to_save_request:
             return error("backend_error", 500, rid)
@@ -830,10 +828,13 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             if response.status_code == 200:
                 return local_client.read_feedback_response(response.body, payload.request_id, None)
             data = json.loads(response.body)
-            if data["error"]["code"] != "busy":
+            code = data["error"]["code"]
+            if code == "quota_exceeded":
+                raise local_client.ClientError(MESSAGES[code])
+            if code != "busy":
                 raise local_client._safe_http_error(
                     response.status_code, accounting=data.get("accounting"),
-                    cost_unknown=data["error"]["code"] in {
+                    cost_unknown=code in {
                         "model_error", "upstream_timeout", "processing", "interrupted", "backend_error",
                     },
                 )
@@ -868,7 +869,7 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
         submission = run.submission.model_dump(mode="json") if run.submission else None
         verification_deadline = deadline + GRADING_REPLAY_GRACE_SECONDS
         attempts = {}
-        checked_action = False
+        submission_db_id = None
 
         async def prepare(target_id, attempt):
             remaining = verification_deadline - time.monotonic()
@@ -888,19 +889,19 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                 raise local_client._safe_http_error(422) from None
 
         async def check_skip(target_id):
-            nonlocal checked_action
-            if checked_action or run.submission is None:
+            nonlocal submission_db_id
+            if submission_db_id is not None or run.submission is None:
                 return None
             remaining = verification_deadline - time.monotonic()
             if remaining <= 0:
                 raise ReplayVerificationTimeout
             try:
                 async with asyncio.timeout(remaining):
-                    _, skipped = await asyncio.to_thread(submission_for_target, assignment.id, run.submission,
-                                                         targets[target_id]["identifier"])
+                    submission_db_id, skipped = await asyncio.to_thread(
+                        submission_for_target, assignment.id, run.submission, targets[target_id]["identifier"],
+                    )
             except TimeoutError:
                 raise ReplayVerificationTimeout from None
-            checked_action = True
             return skipped
 
         async def recover(retries):
@@ -917,12 +918,12 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             accepted = runtime.store.accepted_run_targets(assignment.id, run.run_id)
             for target_id, attempt in retries.items():
                 try:
-                    if attempt.payload is None and target_id in accepted:
+                    if not run.collection_error and attempt.payload is None and target_id in accepted:
                         try:
                             await prepare(target_id, attempt)
                         except TimeoutError:
                             raise ReplayVerificationTimeout from None
-                    if attempt.payload is not None:
+                    if attempt.payload is not None and target_id in accepted:
                         response = await wait_for_target(assignment, attempt.payload, 0, cached_only=True)
                         if response is not None:
                             if measure_responses:
@@ -932,11 +933,22 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                                 room -= size
                             attempt.response, attempt.error = response, None
                             continue
-                    if isinstance(attempt.error, TimeoutError):
+                    # Accepted requests own their target's DB outcome, even if the
+                    # caller stopped waiting. Record failures before reservation here.
+                    timed_out = isinstance(attempt.error, TimeoutError)
+                    rejected = (run.submission is not None and target_id not in accepted
+                                and not isinstance(attempt.error, ReplayVerificationTimeout)
+                                and (timed_out or isinstance(attempt.error, local_client.ClientError)))
+                    if rejected or timed_out:
                         skipped = await check_skip(target_id)
                         if skipped:
                             attempt.response, attempt.error = skipped, None
                             break
+                    if rejected:
+                        detail = GRADING_TIME_BUDGET_ERROR if timed_out else str(attempt.error)
+                        await asyncio.to_thread(
+                            persist_failure, submission_db_id, targets[target_id]["identifier"], detail,
+                        )
                 except Exception as exc:
                     attempt.error = exc.with_traceback(None)
 
@@ -972,7 +984,8 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                     break
             except Exception as exc:
                 attempt.error = exc.with_traceback(None)
-                if not run.collection_error and (attempt.payload is not None or isinstance(exc, TimeoutError)):
+                if ((not run.collection_error and (attempt.payload is not None or isinstance(exc, TimeoutError)))
+                        or (run.submission is not None and isinstance(exc, local_client.ClientError))):
                     retries[target_id] = attempt
         if retries:
             await recover(retries)
@@ -1003,7 +1016,7 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                 if isinstance(exc, ReplayVerificationTimeout):
                     detail = "The time budget expired before the target's existing grading outcome could be verified."
                 elif isinstance(exc, TimeoutError):
-                    detail = "The AI time budget was exhausted."
+                    detail = GRADING_TIME_BUDGET_ERROR
                     if "request_id" in record:
                         accepted = runtime.store.get_request(assignment.id, record["request_id"])
                         if accepted is not None:
