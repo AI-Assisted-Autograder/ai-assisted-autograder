@@ -32,7 +32,7 @@ from ai_grading.ILLMProvider.ILLMProvider import ProviderError
 from .feedback_assignment import feedback_assignment_config, read_active_assignment
 from .feedback_store import JsonStore, StoreError
 from .feedback_config import validate_relative_path
-from .repository.base import FeedbackResult, ProviderFeedback, SubmissionRef
+from .repository.base import FailedTestFeedback, FeedbackResult, ProviderFeedback, SubmissionRef
 from .run_results import map_outcomes
 
 LOG = logging.getLogger(__name__)
@@ -217,6 +217,23 @@ def format_feedback_body(result: dict, evidence: list[Evidence]) -> str:
             sections.append(f"{name}\n{item['feedback']}")
     # PostgreSQL text cannot store a literal NUL.
     return "\n\n".join(sections).replace("\x00", r"\x00")
+
+
+def failed_test_items(result: dict, evidence: list[Evidence]) -> tuple[FailedTestFeedback, ...]:
+    """One stored row per failed test the model explained, in the model's order."""
+    if result.get("behavior") != "functional_test_feedback":
+        return ()
+    observations = {observation.id: observation for observation in evidence}
+    items = []
+    for item in result.get("failure_feedback", ()):
+        observation = observations.get(item["evidence_id"])
+        items.append(FailedTestFeedback(
+            test_name=observation.test_id if observation else None,
+            feedback=item["feedback"].replace("\x00", r"\x00"),
+            test_message=observation.summary.replace("\x00", r"\x00") if observation else None,
+            evidence_id=item["evidence_id"],
+        ))
+    return tuple(items)
 
 
 def json_digest(content: dict) -> str:
@@ -421,6 +438,7 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
             output_tokens=usage.get("output_tokens"),
             cache_digest=cache_digest if cached_result is not None else None,
             cached_result=cached_result,
+            failed_tests=failed_test_items(result, payload.evidence),
         )
         grading_repository.save_feedback(
             submission_id,

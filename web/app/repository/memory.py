@@ -20,6 +20,7 @@ from app.repository.base import (
     AssignmentSummary,
     ConflictError,
     ContextFile,
+    FailedTestFeedback,
     FeedbackDetail,
     FeedbackPackage,
     FeedbackResult,
@@ -175,6 +176,7 @@ class _AiFeedback:
     output_tokens: int | None
     cache_digest: str | None
     cached_result: dict | None
+    failed_tests: tuple[FailedTestFeedback, ...] = ()
     id: uuid.UUID = field(default_factory=uuid.uuid4)
     generated_at: datetime = field(default_factory=lambda: _now())
 
@@ -417,6 +419,7 @@ class InMemoryRepository(IGradingRepository):
                     r.output_tokens,
                     r.cache_digest,
                     deepcopy(r.cached_result),
+                    tuple(r.failed_tests),
                 )
             )
         st.completed_at = _now()
@@ -651,6 +654,7 @@ class InMemoryRepository(IGradingRepository):
                         f.output_tokens,
                         f.generated_at,
                         (self.reviews.get(f.id) or [None])[-1],
+                        f.failed_tests,
                     )
                     for f in self.ai_feedback
                     if f.submission_target_id == st.id

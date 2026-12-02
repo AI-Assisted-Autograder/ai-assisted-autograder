@@ -91,7 +91,19 @@
                 <code>{{ f.model_name }}</code>
                 {% if current_selection %}<span class="badge done">Sent to student</span>{% endif %}
             </header>
+            {% if f.failed_tests %}
+            <ol class="failed-tests">
+                {% for item in f.failed_tests %}
+                <li class="failed-test">
+                    <h4>{{ item.test_name or "Unnamed functional result" }} <span class="badge failed">Failed</span></h4>
+                    {% if item.test_message %}<code class="wrap">{{ item.test_message }}</code>{% endif %}
+                    <p class="prose">{{ item.feedback }}</p>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
             <p class="prose">{{ f.body or "(empty response)" }}</p>
+            {% endif %}
             <dl class="facts">
                 {% if f.suggested_score is not none %}
                 <div><dt>Score</dt><dd>{{ f.suggested_score | number }}{% if t.max_score is not none %} / {{ t.max_score | number }}{% endif %}</dd></div>

@@ -335,6 +335,26 @@ class AiFeedback(Base):
     generated_at: Mapped[datetime] = created_now()
 
 
+class AiFeedbackItem(Base):
+    """One failed test's explanation within a functional-test feedback response.
+
+    Not in the diagram: the instructor asked for one row per failed test so the
+    UI can show each explanation separately. ai_feedback.body still holds the
+    combined text the student received.
+    """
+
+    __tablename__ = "ai_feedback_item"
+    __table_args__ = (UniqueConstraint("ai_feedback_id", "position"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    ai_feedback_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ai_feedback.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    test_name: Mapped[str | None] = mapped_column(Text)
+    test_message: Mapped[str | None] = mapped_column(Text)
+    evidence_id: Mapped[str | None] = mapped_column(Text)
+    feedback: Mapped[str] = mapped_column(Text)
+
+
 class AiFeedbackReview(Base):
     __tablename__ = "ai_feedback_review"
 

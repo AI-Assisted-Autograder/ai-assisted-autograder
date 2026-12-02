@@ -319,6 +319,23 @@ entity "ai_feedback" as aifb #D6E4F0 {
   named ai_feedback that would stutter.
 }
 
+entity "ai_feedback_item" as aiitem #DCEFD9 {
+  * id : uuid <<PK>>
+  --
+  * ai_feedback_id : uuid <<FK>>
+  * position : integer
+  test_name : text
+  test_message : text
+  evidence_id : text
+  * feedback : text
+  --
+  One row per FAILED test explained by a
+  functional-test-feedback response, so the
+  instructor UI shows each one separately.
+  ai_feedback.body keeps the combined text.
+  UNIQUE (ai_feedback_id, position)
+}
+
 entity "ai_feedback_review" as aireview #DCEFD9 {
   * id : uuid <<PK>>
   --
@@ -364,6 +381,7 @@ sub ||--o{ subtgt
 subtgt ||--o{ tres
 subtgt ||--o{ aifb
 rubric ||--o{ aifb
+aifb ||--o{ aiitem
 aifb ||--o{ aireview
 
 note as N1 #FFF8DC

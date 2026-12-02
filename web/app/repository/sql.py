@@ -13,6 +13,7 @@ from app.models import (
     GRADING_MODES,
     TEST_STATUSES,
     AiFeedback,
+    AiFeedbackItem,
     AiFeedbackReview,
     Assignment,
     AssignmentContextFile,
@@ -33,6 +34,7 @@ from app.repository.base import (
     AssignmentSummary,
     ConflictError,
     ContextFile,
+    FailedTestFeedback,
     FeedbackDetail,
     FeedbackPackage,
     FeedbackResult,
@@ -302,23 +304,35 @@ class SqlGradingRepository(IGradingRepository):
                 .values(is_selected=False)
             )
             for i, r in enumerate(result.responses):
-                s.add(
-                    AiFeedback(
-                        submission_target_id=st.id,
-                        rubric_id=result.rubric_id,
-                        provider=r.provider,
-                        model_name=r.model_name,
-                        prompt_version=r.prompt_version,
-                        body=r.body,
-                        suggested_score=to_decimal(r.suggested_score),
-                        confidence=to_decimal(r.confidence),
-                        is_selected=i == result.selected_index,
-                        input_tokens=r.input_tokens,
-                        output_tokens=r.output_tokens,
-                        cache_digest=r.cache_digest,
-                        cached_result=r.cached_result,
-                    )
+                row = AiFeedback(
+                    id=uuid.uuid4(),  # Known before flush, for the item rows.
+                    submission_target_id=st.id,
+                    rubric_id=result.rubric_id,
+                    provider=r.provider,
+                    model_name=r.model_name,
+                    prompt_version=r.prompt_version,
+                    body=r.body,
+                    suggested_score=to_decimal(r.suggested_score),
+                    confidence=to_decimal(r.confidence),
+                    is_selected=i == result.selected_index,
+                    input_tokens=r.input_tokens,
+                    output_tokens=r.output_tokens,
+                    cache_digest=r.cache_digest,
+                    cached_result=r.cached_result,
                 )
+                s.add(row)
+                if r.failed_tests:
+                    s.add_all(
+                        AiFeedbackItem(
+                            ai_feedback_id=row.id,
+                            position=position,
+                            test_name=item.test_name,
+                            test_message=item.test_message,
+                            evidence_id=item.evidence_id,
+                            feedback=item.feedback,
+                        )
+                        for position, item in enumerate(r.failed_tests)
+                    )
             st.completed_at = func.now()
             st.last_error = None
             st.selection_reason = result.selection_reason
@@ -649,6 +663,16 @@ class SqlGradingRepository(IGradingRepository):
                 latest_review[r.ai_feedback_id] = FeedbackReview(
                     r.instructor_rating, r.instructor_comment, r.reviewer, r.reviewed_at
                 )
+            failed_tests: dict[uuid.UUID, list[FailedTestFeedback]] = {}
+            for item in s.scalars(
+                select(AiFeedbackItem)
+                .join(AiFeedback, AiFeedbackItem.ai_feedback_id == AiFeedback.id)
+                .where(AiFeedback.submission_target_id.in_(st_ids))
+                .order_by(AiFeedbackItem.ai_feedback_id, AiFeedbackItem.position)
+            ):
+                failed_tests.setdefault(item.ai_feedback_id, []).append(
+                    FailedTestFeedback(item.test_name, item.feedback, item.test_message, item.evidence_id)
+                )
             feedback: dict[uuid.UUID, list[FeedbackDetail]] = {i: [] for i in st_ids}
             for f, version in s.execute(
                 select(AiFeedback, Rubric.version)
@@ -670,6 +694,7 @@ class SqlGradingRepository(IGradingRepository):
                         f.output_tokens,
                         f.generated_at,
                         latest_review.get(f.id),
+                        tuple(failed_tests.get(f.id, ())),
                     )
                 )
             return SubmissionDetail(

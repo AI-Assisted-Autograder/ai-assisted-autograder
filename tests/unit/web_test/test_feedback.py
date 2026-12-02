@@ -10,10 +10,11 @@ from web.app.feedback import (
     FeedbackInput,
     default_provider_factory,
     error,
+    failed_test_items,
     matches_path,
     resolve_input,
 )
-from ai_grading.models import CodeFile
+from ai_grading.models import CodeFile, Evidence
 from ai_grading.ILLMProvider.ILLMProvider import ProviderError
 
 
@@ -385,3 +386,36 @@ def test_gemini_provider_accepts_google_api_key(monkeypatch):
         max_output_tokens=100,
         api_key="test-api-key",
     )
+
+
+# ---------------------------------------------------------------------------
+# failed_test_items
+# ---------------------------------------------------------------------------
+
+def test_failed_test_items_pairs_each_explanation_with_its_test():
+    evidence = [
+        Evidence(id="e1", kind="runtime", source="tests", summary="expected:<3> but was:<2>",
+                 test_id="testListCats", status="fail"),
+        Evidence(id="e2", kind="runtime", source="tests", summary="null", test_id="testReturnCat", status="fail"),
+        Evidence(id="e3", kind="runtime", source="tests", summary="ok", test_id="testRentCat", status="pass"),
+    ]
+    result = {
+        "behavior": "functional_test_feedback",
+        "failure_feedback": [
+            {"evidence_id": "e2", "feedback": "returnCat never calls the cat.\x00", "evidence": "line 40"},
+            {"evidence_id": "e1", "feedback": "The last cat has no line break.", "evidence": "line 98"},
+        ],
+    }
+
+    items = failed_test_items(result, evidence)
+
+    assert [(i.test_name, i.test_message, i.feedback, i.evidence_id) for i in items] == [
+        ("testReturnCat", "null", r"returnCat never calls the cat.\x00", "e2"),
+        ("testListCats", "expected:<3> but was:<2>", "The last cat has no line break.", "e1"),
+    ]
+
+
+def test_failed_test_items_empty_for_other_behaviors():
+    result = {"behavior": "ai_grading", "items": [], "failure_feedback": [{"evidence_id": "e1", "feedback": "x"}]}
+    assert failed_test_items(result, []) == ()
+    assert failed_test_items({"feedback_text": "x"}, []) == ()

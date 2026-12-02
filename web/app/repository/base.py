@@ -67,6 +67,16 @@ class TestResultRecord:
 
 
 @dataclass(frozen=True)
+class FailedTestFeedback:
+    """The AI's explanation of one failed test, stored as its own ai_feedback_item row."""
+
+    test_name: str | None
+    feedback: str
+    test_message: str | None = None
+    evidence_id: str | None = None
+
+
+@dataclass(frozen=True)
 class ProviderFeedback:
     """One provider's response. Mirrors ai_grading's FeedbackResponse."""
 
@@ -80,6 +90,8 @@ class ProviderFeedback:
     output_tokens: int | None = None
     cache_digest: str | None = None
     cached_result: dict | None = None
+    # One entry per failed test, in display order; empty for other behaviors.
+    failed_tests: tuple[FailedTestFeedback, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -297,6 +309,8 @@ class FeedbackDetail:
     generated_at: datetime
     # The latest rating. Re-rating adds a row, so older ones stay in ai_feedback_review.
     review: FeedbackReview | None = None
+    # Per-failed-test explanations; empty for older rows and other behaviors.
+    failed_tests: tuple[FailedTestFeedback, ...] = ()
 
 
 @dataclass(frozen=True)

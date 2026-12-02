@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.auth import InstructorAccount, require_instructor
 from app.main import app
-from app.repository import FeedbackResult, InMemoryRepository, ProviderFeedback, SubmissionRef
+from app.repository import FailedTestFeedback, FeedbackResult, InMemoryRepository, ProviderFeedback, SubmissionRef
 from app.ui import get_repository
 
 SUBMITTED = datetime(2026, 10, 1, 14, 30, tzinfo=timezone.utc)
@@ -177,6 +177,33 @@ def test_submission_page_shows_each_target_state(client, repo):
     assert "3 / 5" in text
     assert "429 Resource exhausted" in text
     assert "opted this target out" in text
+
+
+def test_submission_page_shows_each_failed_test_separately(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", platform_assignment_id="cats", name="Rent-A-Cat")
+    target = repo.add_grading_target(aid, "functional", 1)
+    rubric = repo.add_rubric(target, criteria_text="Explain failures.")
+    sid = repo.upsert_submission(SubmissionRef(aid, "sub-1", SUBMITTED))
+    repo.create_targets_default_needed(sid)
+    repo.save_feedback(sid, "functional", FeedbackResult(
+        rubric_id=rubric,
+        responses=(ProviderFeedback(
+            "ANTHROPIC", "claude-sonnet-5-5", "COMBINED PARAGRAPH",
+            failed_tests=(
+                FailedTestFeedback("testListCats", "Add a <newline>.", "expected:<...y>"),
+                FailedTestFeedback(None, "Coverage is 70%."),
+            ),
+        ),),
+        selected_index=0,
+    ))
+
+    text = client.get(f"/submissions/{sid}").text
+
+    assert text.count('class="failed-test"') == 2
+    assert "testListCats" in text and "expected:&lt;...y&gt;" in text
+    assert "Add a &lt;newline&gt;." in text
+    assert "Unnamed functional result" in text
+    assert "COMBINED PARAGRAPH" not in text
 
 
 def test_nightly_submission_waiting_for_its_run(client, repo):

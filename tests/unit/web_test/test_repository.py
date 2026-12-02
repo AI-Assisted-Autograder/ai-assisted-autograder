@@ -36,6 +36,7 @@ from app.models import (
 from app.repository import (
     Action,
     ConflictError,
+    FailedTestFeedback,
     FeedbackResult,
     InMemoryRepository,
     NotFoundError,
@@ -527,6 +528,28 @@ def test_save_feedback_rerun_replaces_selected_feedback(backend):
     assert [row for row in rows if row[1]] == [
         ("OPENAI", True, "Check the empty case.", Decimal("0.3")),
     ]
+
+
+def test_save_feedback_stores_one_row_per_failed_test(backend):
+    aid, sid = started(backend)
+    rubric = backend.add_rubric(aid, "add")
+    failed = (
+        FailedTestFeedback("testListCats", "The last cat has no line break.", "expected:<...>", "e1"),
+        FailedTestFeedback("testReturnCat", "returnCat never calls the cat.", None, "e2"),
+    )
+    backend.repo.save_feedback(sid, "add", FeedbackResult(
+        rubric_id=rubric,
+        responses=(
+            ProviderFeedback("ANTHROPIC", "claude-sonnet-5-5", "Combined text.", failed_tests=failed),
+            ProviderFeedback("OPENAI", "gpt-6", "Plain text only."),
+        ),
+        selected_index=0,
+    ))
+
+    by_provider = {f.provider: f for f in backend.repo.get_submission_detail(sid).targets[0].feedback}
+    assert by_provider["ANTHROPIC"].failed_tests == failed
+    assert by_provider["ANTHROPIC"].body == "Combined text."
+    assert by_provider["OPENAI"].failed_tests == ()
 
 
 def test_save_feedback_opted_out_conflicts(backend):
