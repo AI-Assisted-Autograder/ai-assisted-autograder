@@ -139,10 +139,10 @@ def _safe_http_error(status: int, *, accounting: dict | None = None,
         409: "Assignment configuration changed, or this request ID conflicts with an existing attempt.",
         413: "Request exceeds the backend input limit.",
         422: "Request parameters do not meet the backend limits.",
-        429: "Assignment quota or backend concurrency limit reached.",
-        502: "Backend could not obtain model feedback; the reserved call remains consumed.",
+        429: "Backend is handling too many requests.",
+        502: "Backend could not obtain model feedback.",
         503: "Backend is unavailable or busy.",
-        504: "Model request timed out; the reserved call remains consumed.",
+        504: "Model request timed out.",
     }
     return ClientError(messages.get(status, "Backend request failed."),
                        accounting=accounting, cost_unknown=cost_unknown)

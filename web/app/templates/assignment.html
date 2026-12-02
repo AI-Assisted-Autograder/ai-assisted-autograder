@@ -296,27 +296,6 @@
 {% endif %}
 
 <div class="assignment-integration">
-    <section class="card" id="ai-request-quota" aria-labelledby="quota-heading">
-        <h2 id="quota-heading">AI request quota</h2>
-        {% if quota_error %}<p class="form-error" role="alert">{{ quota_error }}</p>{% endif %}
-        {% if quota_access is not none %}
-        <dl class="meta">
-            <div><dt>Limit</dt><dd>{{ quota_access.max_calls }}</dd></div>
-            <div><dt>Used</dt><dd>{{ quota_access.used_calls }}</dd></div>
-            <div><dt>Remaining</dt><dd>{{ [0, quota_access.max_calls - quota_access.used_calls] | max }}</dd></div>
-        </dl>
-        <form class="form inline" method="post" action="/assignments/{{ assignment.id }}/ai-request-limit#ai-request-quota">
-            <input type="hidden" name="csrf_token" value="{{ token_csrf }}">
-            <label class="narrow">New limit
-                <input type="number" name="max_calls" min="1" max="100000" value="{{ quota_access.max_calls }}" required>
-            </label>
-            <button type="submit">Save limit</button>
-        </form>
-        {% else %}
-        <p class="empty">Quota unavailable.</p>
-        {% endif %}
-    </section>
-
     <section class="card" id="gradescope-integration" aria-labelledby="integration-heading">
         <h2 id="integration-heading">Gradescope integration</h2>
         {% if connector_error %}

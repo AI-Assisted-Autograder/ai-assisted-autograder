@@ -311,8 +311,6 @@ class CreatedAssignmentConfig(AssignmentConfig):
 
 class AssignmentAccess(StrictModel):
     enabled: bool = True
-    max_calls: int = Field(default=5, ge=0, le=100_000)
-    used_calls: int = Field(default=0, ge=0)
 
 
 class TokenRecord(StrictModel):
@@ -365,7 +363,7 @@ class RequestRecord(StrictModel):
 
 
 class State(StrictModel):
-    schema_version: Literal[4] = 4
+    schema_version: Literal[5] = 5
     config: BackendConfig
     assignments: dict[Identifier, AssignmentAccess]
     tokens: dict[Digest, TokenRecord]
@@ -374,10 +372,6 @@ class State(StrictModel):
 
     @model_validator(mode="after")
     def validate_relationships(self) -> "State":
-        for assignment_id, assignment in self.assignments.items():
-            reserved = sum(not record.cache_hit for record in self.requests.get(assignment_id, {}).values())
-            if assignment.used_calls < reserved:
-                raise ValueError("quota counter cannot be below reserved request count")
         for token in self.tokens.values():
             if token.assignment_id not in self.assignments:
                 raise ValueError("token assignment does not exist")

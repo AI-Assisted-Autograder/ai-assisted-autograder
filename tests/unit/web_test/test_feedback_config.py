@@ -1,6 +1,9 @@
 
-import pytest
+import json
+from contextlib import closing
 from datetime import datetime, timezone
+
+import pytest
 from pydantic import ValidationError
 
 from web.app.feedback_config import (
@@ -17,6 +20,7 @@ from web.app.feedback_config import (
     validate_engine_model,
     validate_relative_path,
 )
+from web.app.feedback_store import JsonStore
 
 
 # ---------------------------------------------------------------------------
@@ -218,19 +222,6 @@ def test_assignment_access_defaults():
     access = AssignmentAccess()
 
     assert access.enabled is True
-    assert access.max_calls == 5
-    assert access.used_calls == 0
-
-
-@pytest.mark.parametrize("max_calls", [-1, 100_001])
-def test_assignment_access_rejects_invalid_quota(max_calls):
-    with pytest.raises(ValidationError):
-        AssignmentAccess(max_calls=max_calls)
-
-
-def test_assignment_access_rejects_negative_used_calls():
-    with pytest.raises(ValidationError):
-        AssignmentAccess(used_calls=-1)
 
 
 def test_token_is_active_without_an_expiration():
@@ -333,38 +324,13 @@ def test_state_rejects_request_for_unknown_assignment():
         )
 
 
-def test_state_rejects_quota_below_reserved_request_count():
-    request = make_request()
-
-    with pytest.raises(ValidationError, match="quota counter"):
-        State(
-            config=make_backend_config(),
-            assignments={
-                "assignment-1": AssignmentAccess(
-                    max_calls=10,
-                    used_calls=0,
-                )
-            },
-            tokens={},
-            requests={
-                "assignment-1": {
-                    request.request_id: request,
-                }
-            },
-        )
-
-
 def test_state_rejects_mismatched_request_dictionary_key():
     request = make_request()
 
     with pytest.raises(ValidationError, match="request key"):
         State(
             config=make_backend_config(),
-            assignments={
-                "assignment-1": AssignmentAccess(
-                    used_calls=1,
-                )
-            },
+            assignments={"assignment-1": AssignmentAccess()},
             tokens={},
             requests={
                 "assignment-1": {
@@ -374,17 +340,13 @@ def test_state_rejects_mismatched_request_dictionary_key():
         )
 
 
-def test_state_accepts_consistent_records():
-    request = make_request()
+@pytest.mark.parametrize("version_field", [{"schema_version": 4}, {}], ids=["explicit-v4", "implicit-v4"])
+def test_upgrade_v4_state_preserves_history_and_removes_exhausted_quota(tmp_path, version_field):
+    request = make_request(status="completed", result={"feedback_text": "Good work"})
 
     state = State(
         config=make_backend_config(),
-        assignments={
-            "assignment-1": AssignmentAccess(
-                max_calls=5,
-                used_calls=1,
-            )
-        },
+        assignments={"assignment-1": AssignmentAccess()},
         tokens={
             "b" * 64: TokenRecord(assignment_id="assignment-1")
         },
@@ -393,10 +355,20 @@ def test_state_accepts_consistent_records():
                 request.request_id: request,
             }
         },
+        cost_tracking_started_at=request.created_at,
     )
 
-    assert state.schema_version == 4
-    assert state.assignments["assignment-1"].used_calls == 1
+    legacy = state.model_dump(mode="json", exclude={"schema_version"})
+    legacy.update(version_field)
+    legacy["assignments"]["assignment-1"].update(max_calls=1, used_calls=1)
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(legacy))
+
+    with closing(JsonStore(path)) as store:
+        assert State.model_validate_json(path.read_bytes()) == state
+        _, created = store.reserve("assignment-1", "request-2", "c" * 64,
+                                   request.target_id, request.model, engine=request.engine)
+        assert created
 
 
 # ---------------------------------------------------------------------------

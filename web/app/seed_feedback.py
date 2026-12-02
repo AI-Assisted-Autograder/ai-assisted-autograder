@@ -28,7 +28,6 @@ def initialize(
     client_config_path: str | Path = "ai_grading/.local-vertex/client/config.json",
     *,
     assignment_id: str,
-    max_calls: int = 5,
     backend_url: str | None = None,
     project: str | None = None,
     location: str = DEFAULT_LOCATION,
@@ -79,7 +78,7 @@ def initialize(
     if add_assignment:
         store = JsonStore(paths[0])
         try:
-            store.ensure_assignment_token(assignment_id, raw_token, max_calls=max_calls)
+            store.ensure_assignment_token(assignment_id, raw_token)
         finally:
             store.close()
         payloads = client_payloads
@@ -89,7 +88,7 @@ def initialize(
                                  location=location if vertex else None,
                                  service_account=service_account if vertex else None,
                                  allowed_models=models, **policy),
-            assignments={assignment_id: AssignmentAccess(max_calls=max_calls)},
+            assignments={assignment_id: AssignmentAccess()},
             tokens={token_hash(raw_token): TokenRecord(assignment_id=assignment_id)},
         )
         payloads = (state.model_dump_json(indent=2).encode("utf-8") + b"\n", *client_payloads)
@@ -114,7 +113,6 @@ def main() -> int:
                         help="Existing database assignment UUID; does not create database rows")
     parser.add_argument("--add-assignment", action="store_true",
                         help="Use existing state; stop Web first and choose new client file paths")
-    parser.add_argument("--max-calls", type=int, default=5)
     # Older provisioning commands supplied this option for rotating credentials.
     parser.add_argument("--expires-in-hours", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--backend-url", help="Backend origin reachable from the autograder; Grading uses the combined Web service")
@@ -139,7 +137,6 @@ def main() -> int:
     try:
         initialize(args.state, args.token_file, args.client_config,
                    assignment_id=str(args.assignment_id),
-                   max_calls=args.max_calls,
                    backend_url=args.backend_url, project=args.project, location=args.location,
                    service_account=args.service_account, allowed_models=args.allowed_models,
                    engine_models=engine_models, add_assignment=args.add_assignment,

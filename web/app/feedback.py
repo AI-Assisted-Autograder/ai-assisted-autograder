@@ -44,13 +44,12 @@ MESSAGES = {
     "config_changed": "Assignment configuration changed. Fetch the current configuration and retry.",
     "invalid_request": "Request fields or JSON are invalid.",
     "input_too_large": "Input exceeds the backend limit.",
-    "quota_exceeded": "Assignment call quota is exhausted.",
     "busy": "Backend concurrency limit reached. Try this request later.",
     "request_conflict": "This request_id was used with different content.",
     "processing": "This request is already processing; no new call was made.",
-    "interrupted": "This request was interrupted; its reserved call remains consumed.",
-    "model_error": "The model did not return usable feedback; the reserved call remains consumed.",
-    "upstream_timeout": "The model timed out; the reserved call remains consumed.",
+    "interrupted": "This request was interrupted.",
+    "model_error": "The model did not return usable feedback.",
+    "upstream_timeout": "The model timed out.",
     "grading_response_timeout": "The Grading result was not ready within the hook time budget.",
     "backend_auth_unavailable": "Backend model authentication is unavailable.",
     "backend_error": "Backend could not safely finish this request.",
@@ -287,7 +286,7 @@ def grading_response_room(records, targets, revision):
 
 
 def resolve_input(payload: FeedbackInput, target) -> ResolvedSource:
-    """Apply the database target's file and artifact scope before reserving quota."""
+    """Apply the database target's file and artifact scope before registering the request."""
     if payload.files:
         primary, *context = payload.files
         source_patterns = target.analysis.source_globs or (target.source_path,)
@@ -484,7 +483,7 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
 
     @router.get("/v1/assignment/config")
     async def assignment_config(request: Request):
-        """Return collection rules for the authenticated assignment, without using quota."""
+        """Return collection rules for the authenticated assignment."""
         try:
             assignment = await load_assignment(authenticate(request))
         except StoreError as exc:
@@ -726,8 +725,8 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                     return error(exc.code, exc.status_code, rid)
                 except ValueError:
                     return error("backend_auth_unavailable", 503, rid)
-        # No await between checking capacity, reserving quota and occupying it.
-        # Replays must still work at full capacity and after quota exhaustion.
+        # Check capacity, register the request, and acquire its slot without awaiting.
+        # Cached results and replays remain available at full capacity.
         if existing is None and deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError
         try:
@@ -847,8 +846,6 @@ def create_feedback_router(state_path: str | Path, *, assignment_loader,
                 return local_client.read_feedback_response(response.body, payload.request_id, None)
             data = json.loads(response.body)
             code = data["error"]["code"]
-            if code == "quota_exceeded":
-                raise local_client.ClientError(MESSAGES[code])
             if code != "busy":
                 raise local_client._safe_http_error(
                     response.status_code, accounting=data.get("accounting"),

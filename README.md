@@ -31,11 +31,11 @@ The system has three main application components and a shared database.
 
 1. Instructors configure assignments, grading targets and rubrics through the Web forms.
 2. In Grading mode the shared connector sends the functional results, submitted files and run metadata in one POST. Web selects each target's inputs and returns the complete Gradescope results. In Feedback mode the connector fetches the assignment configuration and requests explanations for eligible failed tests.
-3. The backend authenticates the assignment token, checks NIGHTLY authorization, enforces quota and calls the configured provider using DB-owned grading instructions.
+3. The backend authenticates the assignment token, checks NIGHTLY authorization and calls the configured provider using DB-owned grading instructions.
 4. The container displays feedback and configured AI scores in Gradescope, preserving functional-test scores when AI is unavailable.
 
 The feedback path stores submission metadata, provider feedback and AI outcomes in
-PostgreSQL; token policy, quota and request replay remain in private runtime state.
+PostgreSQL. Token policy, request replay and cost accounting use private runtime state.
 NIGHTLY execution and failure-retry eligibility are enforced by the backend using
 the current Gradescope selection and submission authorization. Automation must
 follow the [selection and authorization API contract](web/README.md#nightly-authorization-and-failure-retries);

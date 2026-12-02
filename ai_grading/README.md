@@ -20,8 +20,8 @@ For credentials, token setup and deployment, see the
   from `GET /v1/assignment/config`, and calls `POST /v1/feedback` when visible
   failed tests qualify. It appends explanations to those tests and reports completion.
 
-Both modes apply assignment-token authentication, submission authorization and
-per-target call quotas. Teacher evidence is written to `results/ai_evidence.json`.
+Both modes apply assignment-token authentication and submission authorization.
+Teacher evidence is written to `results/ai_evidence.json`.
 The hook prints diagnostic details when Gradescope's `stdout_visibility` is `hidden`.
 
 With submission metadata, PostgreSQL stores submission/target metadata, provider
@@ -30,7 +30,7 @@ leaves the previous AI outcome in place until the authorized rerun. A run
 with no eligible feedback reports `SUCCEEDED` with `completion_reason=not_needed`.
 Automation authorizes each pending submission before triggering its rerun; the
 assignment stays `NIGHTLY`. Student files are processed for the run. Backend JSON
-retains quota, replay and cost accounting.
+retains request replay and cost accounting.
 
 | Engine | Backend credentials | Adapter |
 | --- | --- | --- |
@@ -91,11 +91,11 @@ its functional results and overall AI outcome.
 Use `gradescope_feedback.py --run-id ORIGINAL_RUN_ID` only to intentionally replay
 the same submission, inputs and configuration. Runtime metadata such as
 `execution_time` does not affect reuse. Rubric, analysis, model or prompt-version
-changes use a new revision without repackaging. New requests with a stale revision
-are rejected before reserving quota; accepted requests can still be polled or
-replayed after a configuration edit, subject to current assignment and target
-access. Only new provider calls consume quota. A reused result reports zero
-tokens and zero additional cost for the current request.
+changes use a new revision without repackaging. The backend rejects new requests
+with a stale revision before calling the model. Accepted requests can still be
+polled or replayed after a configuration edit, subject to current assignment and
+target access. A reused result reports zero tokens and zero additional cost for
+the current request.
 
 ## Use the backend
 
@@ -129,12 +129,11 @@ Programmatic callers can use `get_assignment_config()` and pass the returned
 revision to `request_feedback()`.
 
 The per-target client requests asynchronous processing and polls the same POST request after
-HTTP 202 responses. Polling does not reserve another call. Default budgets are
+HTTP 202 responses. Polling uses the existing request. Default budgets are
 240 seconds for backend generation, 270 seconds per client request, and 300
 seconds for the entire hook. Backend request/output limits are initialized with
-`seed_feedback`; the default output limit is 16,384 tokens. Failed or timed-out
-provider calls remain charged to the call quota. Pitt requests bypass gateway
-cache; backend replay still applies.
+`seed_feedback`. The default output limit is 16,384 tokens. Pitt requests bypass
+the gateway cache and still support backend replay.
 
 ## Estimated API cost
 
@@ -171,7 +170,7 @@ The latest effective entry for the exact engine/model is selected when a request
 is reserved. The actual response model must match `response_model`, including
 the dated model versions returned by Azure OpenAI. Web startup and AI settings
 saves fill missing Pitt model prices without overwriting custom price schedules.
-Stop Web before editing its state file, preserve existing tokens, quota and
+Stop Web before editing its state file, preserve existing tokens and
 request records, then restart. Do not reinitialize state. Existing request
 estimates keep their original prices.
 
@@ -235,7 +234,7 @@ does not change that maximum.
 | [ILLMProvider/](ILLMProvider/) | Provider adapters, response parsing and offline `FakeProvider` |
 | [AIGradingComponent.py](AIGradingComponent.py) | Optional direct-Python provider orchestration and selection |
 | [ResultsPackager.py](ResultsPackager.py) | Optional zero-point feedback writer |
-| [web/app/](../web/app/) | DB configuration, HTTP routes, authentication, quota and replay state |
+| [web/app/](../web/app/) | DB configuration, HTTP routes, authentication and replay state |
 
 For direct Python reuse, install `ai_grading/requirements.txt`, construct a
 `FeedbackRequest`, and call a provider or `AIGradingComponent(providers).grade()`.
@@ -253,6 +252,6 @@ legacy `expected_tests`/`points_per_test` and unsupported evidence sources need
 explicit configuration conversion. Backend startup and Alembic do not activate
 new behaviors.
 
-New Web/API assignments need an assignment token and quota registration as described
-in the Web guide. Verify Gradescope → backend authentication/quota → DB configuration
+New Web/API assignments need an assignment token as described
+in the Web guide. Verify Gradescope → backend authentication → DB configuration
 → selected provider → Gradescope feedback after deployment and migration.

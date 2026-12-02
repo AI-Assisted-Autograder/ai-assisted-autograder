@@ -4,7 +4,7 @@
 
 The Web application is the backend and instructor-facing interface for the project's AI-assisted grading system. It manages assignment configuration, grading targets, rubrics, submission records, test results, and AI-generated feedback. It also provides internal endpoints used by the nightly grading integration and an optional API for generating AI feedback.
 
-The application is built with **FastAPI**, **Jinja2**, and **HTMX**, with **PostgreSQL** for relational data storage. Its AI feedback API supports three backend engines: Vertex, Pitt, and the Gemini Developer API. The application also maintains JSON-based runtime state for assignment tokens, call quotas, and replayed responses.
+The application is built with **FastAPI**, **Jinja2**, and **HTMX**, with **PostgreSQL** for relational data storage. Its AI feedback API supports three backend engines: Vertex, Pitt, and the Gemini Developer API. The application also maintains JSON-based runtime state for assignment tokens, replayed responses, and cost accounting.
 
 ## System Components
 
@@ -12,7 +12,7 @@ The application is built with **FastAPI**, **Jinja2**, and **HTMX**, with **Post
 - **FastAPI backend:** Provides the application's routes, internal endpoints, database-backed assignment configuration, health checks, and optional AI feedback API.
 - **PostgreSQL database:** Stores courses, assignments, grading targets, rubric versions, provider configuration, submissions, test results, AI feedback, and nightly trigger records.
 - **Repository layer:** Provides a common interface for grading-pipeline data access, with a PostgreSQL implementation for the application and an in-memory implementation for testing.
-- **AI feedback API:** Generates feedback using the configured AI engine and model. Its JSON runtime state stores assignment tokens, usage quotas, and replay responses separately from the relational grading data.
+- **AI feedback API:** Generates feedback using the configured AI engine and model. Its JSON runtime state stores assignment tokens, request records, and cost accounting separately from the relational grading data.
 - **Nightly grading integration:** Uses protected internal endpoints to identify submissions awaiting nightly processing and authorize them for grading.
 
 ## Documentation Guide
@@ -141,7 +141,7 @@ files and run metadata in a single request. Web records the functional results,
 selects each target's inputs, saves its feedback and records the overall outcome
 before returning the merged results. Feedback runs send submission metadata
 with each target request and report their outcome through `ai-complete`. JSON
-retains backend policy, assignment token hashes, call quota and replay responses.
+retains backend policy, assignment token hashes, replay responses and cost accounting.
 The backend supports three engines:
 
 | Engine | Credentials on the backend | Model |
@@ -174,7 +174,7 @@ the assignment was created. Repeat downloads use the same token.
 | `POST /v1/submissions/{platform_submission_id}/ai-complete` | Assignment Bearer token | Record the whole execution's required `ai_status`: `SUCCEEDED` or `FAILED` |
 | `POST /v1/submissions/{platform_submission_id}/test-results` | Assignment Bearer token | Record one run's Gradescope test rows for the results dashboard; see below |
 | `GET /internal/ai-failures/submissions` | `X-Internal-Token` | List active submissions with `ai_status=FAILED`, across IMMEDIATE and NIGHTLY assignments |
-| `GET /v1/assignment/config` | Assignment Bearer token | Read the token's target collection rules and revision, without using call quota |
+| `GET /v1/assignment/config` | Assignment Bearer token | Read the token's target collection rules and revision |
 
 Use `/docs` for the internal API request schema. Creation accepts either an
 existing `course_id` or a new `course`; duplicate platform assignment IDs return
@@ -188,7 +188,7 @@ or oversized files carry a null value so only targets selecting them report a
 collection error. Additional configured Gradescope reports travel under `reports`.
 Uploads are limited to 32 MiB. If collection fails before transmission, the
 hook sends one POST with the available functional test rows and submission
-metadata. Web returns the configured pending items without spending quota.
+metadata. Web returns the configured pending items without calling the model.
 Web reserves space for the functional results and every configured grading row.
 Before each model call it ensures the full target response can be returned
 within the 256 MiB response limit. The usual
@@ -222,7 +222,7 @@ The failure-list response contains `submission_id`, `platform`,
 `platform_assignment_id`, `platform_submission_id` and `ai_status`. It does not
 trigger a rerun. The single-outcome field
 assumes executions of the same submission do not overlap; it records the last
-reported outcome. Credentials, call quotas and request replay remain unchanged.
+reported outcome.
 
 ### NIGHTLY authorization and failure retries
 
@@ -272,8 +272,8 @@ the pending list to submissions whose latest audit is `RERUN_FAILED` in a finish
 cycle. A newer authorization, submitted rerun, or successful rerun excludes an
 older failure. These recovery candidates still use `PENDING_NIGHTLY` authorization.
 
-`POST /v1/feedback` checks NIGHTLY authorization before reserving quota or starting
-a new model call. Its HTTP 200 response can be `status: deferred` (awaiting nightly
+`POST /v1/feedback` checks NIGHTLY authorization before starting a new model
+call. Its HTTP 200 response can be `status: deferred` (awaiting nightly
 authorization) or `status: inactive`, with `request_id` and `reason`, but no model
 result. The connector stops AI requests, preserves functional scores, displays
 pending AI grading, and does not report a normal deferral as success or failure.
@@ -317,8 +317,8 @@ submission ID when available, target inputs and the assignment configuration rev
 to derive request IDs. Polling within a run reuses its request ID; an explicit
 `--run-id` supports intentional replay of the same submission and inputs.
 Rubric, analysis, model or prompt-version changes produce new request IDs on the
-next run. New requests with stale revisions return `409 config_changed` before
-reserving quota. Accepted requests retain their original configuration while
+next run. New requests with stale revisions return `409 config_changed` before any
+model call. Accepted requests retain their original configuration while
 polling or replaying, subject to current assignment and target access.
 Legacy requests without a revision keep their original replay behavior; use a new
 request ID after changing their grading configuration.
@@ -327,16 +327,16 @@ For submissions with a run ID and revision, both endpoints reuse a target's
 selected, complete SQL result when its grading inputs match. Failed targets and
 Grading targets with pending items run again. Migration `0014` adds the input
 digest and structured result to `ai_feedback`. Older feedback remains visible and
-is regenerated on its next eligible run. Cache hits consume zero tokens and quota.
+is regenerated on its next eligible run. Cache hits use zero new tokens.
 Rolling back to a pre-cache Web build after a hit also requires compatible request
 accounting state.
 
 The per-target client sends `Prefer: respond-async` and repeats the same
-POST after HTTP 202 until completion. Polling and completed-result replay consume
-no additional calls. Provider failures/timeouts retain their reserved calls.
-Default budgets are 240 seconds for generation, 270 seconds per client request
-and 300 seconds for the entire Gradescope hook. Calls still require current DB
-configuration and valid assignment access, including during replay.
+POST after HTTP 202 until completion. Polling and completed-result replay reuse
+the original model call. Default budgets are 240 seconds for generation, 270
+seconds per client request and 300 seconds for the entire Gradescope hook. Calls
+still require current DB configuration and valid assignment access, including
+during replay.
 
 ### Deploy the combined Web and AI backend
 
@@ -386,18 +386,15 @@ separate AI process.
      --backend-url https://YOUR-SERVER \
      --allow-model pitt:@YOUR_PROJECT/YOUR_MODEL \
      --max-code-chars 64000 --max-body-bytes 262144 \
-     --max-output-tokens 16384 --timeout-seconds 240 \
-     --max-calls 10
+     --max-output-tokens 16384 --timeout-seconds 240
    ```
 
    Repeat `--allow-model ENGINE:MODEL` for each permitted pair. Use
    `gemini_api:YOUR_GEMINI_MODEL` for Gemini API, or `vertex:YOUR_GEMINI_MODEL` with
    explicit `--project` and `--service-account` for Vertex; `--location` defaults
    to `global`.
-   The current RentACat configurations each make one call per fresh submission:
-   one overall Java target or one Playwright testplan target. Allow for failed
-   calls and independent trials. Copy the private client files into the matching
-   package; keep provider credentials and generated upload archives out of Git.
+   Copy the private client files into the matching package. Keep provider
+   credentials and generated upload archives out of Git.
 5. Set `FEEDBACK_STATE_PATH=/var/lib/ai-feedback/state.json` in `.env`, then run
    `docker compose up -d --no-deps web`. The assignment-token routes should appear
    in `/docs`. `/health` checks the DB, not provider access; verify an authenticated
@@ -424,15 +421,15 @@ saves the model and shared API key together. An empty key field restores the
 server's `PITT_API_KEY`; a nonempty field replaces the shared key. Saved keys are
 never returned to the browser: the page displays a fixed `********` marker and
 leaves the input empty. Re-enter the custom key when saving another model if you
-want to retain it. **Test API** tests the current form values without saving or
-using assignment quota; it makes one short, billable provider request.
+want to retain it. **Test API** uses the current form values to make one short,
+billable provider request without saving the settings.
 
 To save custom keys, set a stable private `PITT_KEY_ENCRYPTION_KEY` in `.env`
 (generate it with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
 and recreate Web. Keep this encryption key across restarts. Migration `0010`
 stores only encrypted credentials; it preserves the selected model and uses the
 server key until a custom key is saved. Web switches update the Pitt allowlist
-under the existing state lock, preserving quotas and request history. New requests
+under the existing state lock, preserving request history. New requests
 use the saved settings immediately; existing requests and replays retain their
 original attempt. The backend adds missing default prices for the configured
 models and preserves custom schedules and historical cost snapshots. The
@@ -444,7 +441,7 @@ For engines and models outside these Web choices, use the manual procedure:
 
 The enabled primary DB row selects the engine/model for all assignments. The
 state's `config.allowed_models` must include that exact pair. Stop Web before
-editing state, retain tokens/quota/replay records, and restart afterward. Do not
+editing state, retain tokens and request records, and restart afterward. Do not
 rerun the initializer. Example allowlist:
 
 ```json
@@ -471,8 +468,11 @@ configuration endpoint to confirm the selection.
 
 ### Current limits and separate-process use
 
-- State files on schema 2 or 3 upgrade to schema 4. Existing active tokens keep
-  working without expiry, along with their quotas and replay history.
+- State files on schema 2, 3 or 4 upgrade to schema 5. The upgrade removes legacy
+  assignment call limits and counters while preserving tokens, replay history,
+  recorded token usage, and cost estimates.
+- `config.max_concurrency` limits simultaneous provider calls across assignments.
+  Cache hits and request replays can be served while all provider slots are busy.
 - Pitt bypasses the upstream gateway cache. Backend replay remains in effect.
 - To run AI as a separate local process, set `ASSIGNMENT_API_URL` and
   `INTEGRATION_API_TOKEN`; see `python3 -m web.app.feedback --help` from the repository
@@ -560,7 +560,7 @@ app/
   feedback.py    Feedback router and standalone local entry point
   feedback_config.py  DB configuration and JSON runtime record types
   feedback_assignment.py  DB configuration adapter and protected API reader
-  feedback_store.py   JSON storage, quota reservation and idempotency
+  feedback_store.py   JSON storage, request accounting and idempotency
   main.py        FastAPI app: assignment configuration, health, nightly, UI and optional feedback
   models.py      ORM tables (02-data-model.puml)
   repository/    Data access used by the grading pipeline (below)
@@ -745,7 +745,7 @@ memory) with tests, the sample data script, the internal endpoints the
 nightly trigger calls (shared-token auth), authenticated assignment creation and
 configuration reads, read-only instructor pages, and the Gradescope-to-database
 feedback write-back path. The AI feedback API selects Vertex, Pitt or Gemini API
-from PostgreSQL configuration, retains assignment tokens/quota/replay state in
+from PostgreSQL configuration, retains assignment tokens and request records in
 JSON, and persists target feedback plus the final submission completion guard.
 
 Assignment context: an instructor can attach notes and documents (PDFs or

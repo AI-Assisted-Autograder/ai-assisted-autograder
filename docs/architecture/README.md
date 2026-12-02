@@ -7,7 +7,7 @@ by the `Render UML` GitHub Actions workflow.
 The [Web feedback API](../../web/README.md#ai-feedback-api-database-configuration)
 supersedes AD-4 for its client path: clients hold assignment tokens, and the
 backend owns credentials, selects `vertex`, `pitt` or `gemini_api`, and persists
-quota and replay results in JSON. The diagrams below describe the earlier
+replay results and cost accounting in JSON. The diagrams below describe the earlier
 architecture, including removed direct OpenAI/Claude adapters; use the Web and
 AI grading READMEs for the current feedback path. Nightly integration is separate.
 

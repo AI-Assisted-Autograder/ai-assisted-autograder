@@ -1,7 +1,5 @@
-"""Single-worker JSON storage with durable quota reservations and idempotency.
+"""Single-worker JSON storage with durable request records and idempotency.
 
-All records remain backend-owned. Once a reservation is persisted, it consumes
-one call even if the upstream fails, times out, or the process is interrupted.
 The lifetime file lock deliberately rejects a second worker. It complements the
 in-process mutex; it is not a database or a multi-host coordination mechanism.
 """
@@ -111,17 +109,22 @@ class JsonStore:
                 raise StoreError("worker_already_running") from None
             raw = self.path.read_bytes()
             data = json.loads(raw)
-            version = data.get("schema_version")
-            changed = version in (2, 3)
+            # The previous State model accepted a missing version as schema 4.
+            version = data.get("schema_version", 4)
+            changed = version in (2, 3, 4)
             if version == 2:
                 data["config"]["allowed_models"] = {"vertex": data["config"]["allowed_models"]}
-            if changed:
+            if version in (2, 3):
                 # Keep installed packages working; credentials already expired stay disabled.
                 now = utc_now()
                 for token in data["tokens"].values():
                     if datetime.fromisoformat(token.pop("expires_at")) <= now:
                         token["enabled"] = False
-                data["schema_version"] = 4
+            if changed:
+                for access in data["assignments"].values():
+                    access.pop("max_calls", None)
+                    access.pop("used_calls", None)
+                data["schema_version"] = 5
                 raw = json.dumps(data)
             self._state = State.model_validate_json(raw)
             if self._state.cost_tracking_started_at is None:
@@ -222,21 +225,8 @@ class JsonStore:
             raise StoreError("assignment_forbidden", 403)
         return access
 
-    def set_assignment_call_limit(self, assignment_id: str, max_calls: int) -> None:
-        with self._mutex:
-            self._ensure_open()
-            if type(max_calls) is not int or not 1 <= max_calls <= 100_000:
-                raise StoreError("invalid_call_limit", 422)
-            access = self._state.assignments.get(assignment_id)
-            if access is not None and access.max_calls == max_calls:
-                return
-            candidate = self._state.model_copy(deep=True)
-            candidate.assignments.setdefault(assignment_id, AssignmentAccess()).max_calls = max_calls
-            self._persist(candidate)
-            self._state = candidate
-
-    def ensure_assignment_token(self, assignment_id: str, raw_token: str, *, max_calls: int | None = None) -> None:
-        """Register the assignment's fixed database token, sharing any existing quota and history."""
+    def ensure_assignment_token(self, assignment_id: str, raw_token: str) -> None:
+        """Register the assignment's fixed database token, preserving request history."""
         with self._mutex:
             self._ensure_open()
             access = self._state.assignments.get(assignment_id)
@@ -250,10 +240,7 @@ class JsonStore:
                 return
             candidate = self._state.model_copy(deep=True)
             if access is None:
-                if max_calls is not None and (type(max_calls) is not int or not 0 <= max_calls <= 100_000):
-                    raise StoreError("invalid_token_policy", 422)
-                candidate.assignments[assignment_id] = (AssignmentAccess() if max_calls is None
-                                                        else AssignmentAccess(max_calls=max_calls))
+                candidate.assignments[assignment_id] = AssignmentAccess()
             candidate.tokens[digest] = TokenRecord(assignment_id=assignment_id)
             self._persist(candidate)
             self._state = candidate
@@ -392,7 +379,7 @@ class JsonStore:
             atomic_write(self.path, content)
         except Exception:
             # A failure after rename but before directory fsync has an uncertain
-            # outcome. Never continue from potentially stale in-memory counters.
+            # outcome. Never continue from potentially stale in-memory state.
             self._poisoned = True
             raise StoreError("state_unavailable") from None
 
@@ -403,7 +390,7 @@ class JsonStore:
         """Bind a request ID and return whether it needs a new provider call."""
         with self._mutex:
             self._ensure_open()
-            assignment = self.get_assignment(assignment_id)
+            self.get_assignment(assignment_id)
             if model not in self._state.config.allowed_models.get(engine, []):
                 raise StoreError("assignment_config_unavailable")
             existing = self._state.requests.get(assignment_id, {}).get(request_id)
@@ -412,8 +399,6 @@ class JsonStore:
                     raise StoreError("request_conflict", 409)
                 return existing.model_copy(deep=True), False
             cache_hit = cached_result is not None
-            if not cache_hit and assignment.used_calls >= assignment.max_calls:
-                raise StoreError("quota_exceeded", 429)
             now = utc_now()
             result = None
             if cached_result is not None:
@@ -432,7 +417,6 @@ class JsonStore:
             candidate = self._state.model_copy(deep=True)
             if not cache_hit:
                 record.pricing = select_price(self._state.config.model_prices, engine, model, now.date())
-                candidate.assignments[assignment_id].used_calls += 1
             candidate.requests.setdefault(assignment_id, {})[request_id] = record
             # Never return authorization to call upstream before this durable write.
             self._persist(candidate)
