@@ -67,6 +67,12 @@ To run the application locally:
 
 The web application README covers environment configuration, starting the application, initializing sample data, and creating a local instructor account.
 
+### Setup Documentation
+
+Detailed setup documentation, usage instructions, and other guides can be found in the [guides directory](docs/guides/).
+
+- [Assignment Setup Guide](docs/guides/ASSIGNMENT_SETUP.md) – Instructions for creating assignments, configuring grading targets, connecting Gradescope, and viewing AI grading/feedback results.
+
 ### Additional Documentation
 
 - [Web Application README](web/README.md)
