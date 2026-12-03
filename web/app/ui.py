@@ -771,6 +771,15 @@ def create_target(
     return see_other(f"/assignments/{assignment_id}/targets/{target_id}/rubric")
 
 
+@router.post("/assignments/{assignment_id}/delete")
+def delete_assignment(request: Request, assignment_id: uuid.UUID, repo: IGradingRepository = Depends(get_repository)):
+    try:
+        repo.delete_assignment(assignment_id)
+    except NotFoundError:
+        return not_found(request, "That assignment does not exist.")
+    return see_other("/")
+
+
 @router.post("/assignments/{assignment_id}/targets/{target_id}/delete")
 def delete_target(
     request: Request,
@@ -809,6 +818,22 @@ def evidence_selection(sources):
             return "custom", ""
         names.append(name)
     return ("named" if names else "all"), "\n".join(names)
+
+
+DEFAULT_SOURCE_GLOBS = {
+    "JAVA": "src/main/java/**/*.java",
+    "PYTHON": "**/*.py",
+    "TYPESCRIPT": "src/**/*.ts",
+    "JAVASCRIPT": "src/**/*.js",
+}
+
+
+def suggested_source_globs(config) -> str:
+    """Prefill a new target with the newest sibling's source files, or the language's usual layout."""
+    for sibling in reversed(config.targets):
+        if globs := sibling.analysis_config.get("source_globs"):
+            return "\n".join(globs)
+    return DEFAULT_SOURCE_GLOBS.get(config.language, "")
 
 
 def rubric_form(ai_mode, target):
@@ -913,6 +938,8 @@ async def configure_target(
             return see_other(f"/assignments/{assignment_id}/targets/{config.targets[0].id}/rubric")
 
     form = rubric_form(config.ai_mode, target)
+    if target is None:
+        form["source_globs"] = suggested_source_globs(config)
     error, status = None, 200
     if request.method == "POST":
         data = await request.form()

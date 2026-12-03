@@ -142,6 +142,33 @@ def test_delete_target(client, repo):
     assert [t.identifier for t in repo.get_submission_detail(sid).targets] == ["divide"]
 
 
+def test_delete_assignment_removes_it_and_its_grading_history(client, repo):
+    aid, sid = graded_submission(repo)
+    other = repo.add_assignment("IMMEDIATE", platform_assignment_id="other", name="Other")
+
+    assert f'action="/assignments/{aid}/delete"' in client.get("/").text
+    response = client.post(f"/assignments/{aid}/delete", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert list(repo.assignments) == [other]
+    assert not repo.submissions and not repo.grading_targets and not repo.rubrics
+    assert not repo.submission_targets and not repo.test_results and not repo.ai_feedback
+    assert client.get(f"/assignments/{aid}").status_code == 404
+    assert client.post(f"/assignments/{aid}/delete").status_code == 404
+
+
+def test_new_target_prefills_source_files(client, repo):
+    aid = repo.add_assignment("IMMEDIATE", language="JAVA", name="Stats")
+    repo.assignments[aid].ai_mode = "GRADING"
+
+    assert "src/main/java/**/*.java</textarea>" in client.get(f"/assignments/{aid}/targets/new").text
+
+    repo.add_grading_target(aid, "median", 1, analysis_config={"source_globs": ["Stats.java", "Util.java"]})
+    text = client.get(f"/assignments/{aid}/targets/new").text
+    assert "Stats.java\nUtil.java</textarea>" in text
+
+
 def test_delete_target_with_grading_history_is_409(client, repo):
     aid, _ = graded_submission(repo)
     tid = repo.get_assignment_config(aid).targets[0].id

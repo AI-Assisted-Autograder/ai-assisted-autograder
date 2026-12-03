@@ -929,6 +929,30 @@ class InMemoryRepository(IGradingRepository):
             del self.rubrics[rubric_id]
         del self.grading_targets[target_id]
 
+    def delete_assignment(self, assignment_id: uuid.UUID) -> None:
+        if assignment_id not in self.assignments:
+            raise NotFoundError(f"Assignment {assignment_id} not found")
+        submissions = {sid for sid, s in self.submissions.items() if s.assignment_id == assignment_id}
+        targets = {tid for tid, gt in self.grading_targets.items() if gt.assignment_id == assignment_id}
+        links = {lid for lid, link in self.submission_targets.items() if link.submission_id in submissions}
+        removed_feedback = {f.id for f in self.ai_feedback if f.submission_target_id in links}
+        self.ai_feedback = [f for f in self.ai_feedback if f.id not in removed_feedback]
+        for feedback_id in removed_feedback:
+            self.reviews.pop(feedback_id, None)
+        self.test_results = [r for r in self.test_results if r.submission_target_id not in links]
+        for link_id in links:
+            del self.submission_targets[link_id]
+        for submission_id in submissions:
+            del self.submissions[submission_id]
+        for rubric_id in [rid for rid, r in self.rubrics.items() if r.grading_target_id in targets]:
+            del self.rubrics[rubric_id]
+        for target_id in targets:
+            del self.grading_targets[target_id]
+        for f in self._context_files(assignment_id):
+            del self._context_owner[f.id]
+        self.context_files = [f for f in self.context_files if f.id in self._context_owner]
+        del self.assignments[assignment_id]
+
     def set_context_notes(self, assignment_id: uuid.UUID, notes: str | None) -> None:
         a = self.assignments.get(assignment_id)
         if a is None:

@@ -969,6 +969,15 @@ class IGradingRepository(ABC):
         """
 
     @abstractmethod
+    def delete_assignment(self, assignment_id: uuid.UUID) -> None:
+        """Remove an assignment and everything recorded under it.
+
+        Deletes its targets, rubric versions, context files, submissions,
+        submission links, test results, AI feedback, and reviews. Raises
+        NotFoundError if the assignment does not exist.
+        """
+
+    @abstractmethod
     def set_context_notes(self, assignment_id: uuid.UUID, notes: str | None) -> None:
         """Replace the assignment's context notes; blank clears them.
 

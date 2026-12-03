@@ -54,6 +54,7 @@
         <textarea name="source_globs" rows="3" placeholder="src/**/*">{{ form.source_globs }}</textarea>
     </label>
     <p class="hint">Enter one file path or pattern per line, relative to the student's submission.
+        {% if not target and form.source_globs %}Suggested from this assignment's other targets or its language. Change it if this target reads different files.{% endif %}
         {% if target and not target.analysis_config.get('source_globs') %}Leave blank to keep the source selection for <code>{{ target.identifier }}</code>.{% endif %}
     </p>
 

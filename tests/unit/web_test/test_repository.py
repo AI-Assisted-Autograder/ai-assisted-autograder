@@ -1405,6 +1405,27 @@ def test_delete_inactive_target_with_submission_links(backend, has_history):
     assert [t.identifier for t in backend.repo.get_submission_detail(sid).targets] == expected
 
 
+def test_delete_assignment_removes_everything_under_it(backend):
+    aid, sid = started(backend)
+    backend.repo.add_test_result(sid, "add", "FAIL", "Expected the sum.")
+    backend.repo.save_feedback(sid, "add", result_for(backend.add_rubric(aid, "add"), selected=1))
+    feedback = backend.repo.get_submission_detail(sid).targets[0].feedback[0]
+    backend.repo.create_review(feedback.id, rating=4, comment=None, reviewer=None)
+    backend.repo.add_context_files(aid, [("spec.txt", "Add two numbers.")])
+    other = backend.add_assignment("IMMEDIATE", (("add", 1),))
+
+    backend.repo.delete_assignment(aid)
+
+    with pytest.raises(NotFoundError):
+        backend.repo.get_assignment_config(aid)
+    with pytest.raises(NotFoundError):
+        backend.repo.get_submission_detail(sid)
+    assert [a.id for a in backend.repo.list_assignments()] == [other]
+    assert len(backend.repo.get_assignment_config(other).targets) == 1
+    with pytest.raises(NotFoundError):
+        backend.repo.delete_assignment(aid)
+
+
 def test_delete_target_must_belong_to_the_assignment(backend):
     aid = backend.add_assignment("IMMEDIATE", (("add", 1),))
     other = backend.add_assignment("IMMEDIATE", ())

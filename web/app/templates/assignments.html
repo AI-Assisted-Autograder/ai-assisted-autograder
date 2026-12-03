@@ -17,6 +17,7 @@
             <th>Language</th>
             <th class="num">Submissions</th>
             <th class="num">Estimated API cost (USD)</th>
+            <th>Actions</th>
         </tr>
     </thead>
     <tbody>
@@ -40,6 +41,14 @@
                 {% else %}
                 <span class="nowrap">{{ cost.estimated_cost_usd | usd }}</span>
                 {% endif %}
+            </td>
+            <td>
+                {% set label = a.name or a.platform_assignment_id %}
+                <form method="post" action="/assignments/{{ a.id }}/delete"
+                    data-confirm="Permanently delete {{ label }}{% if a.submission_count %} and its {{ a.submission_count }} {{ 'submission' if a.submission_count == 1 else 'submissions' }}, test results, and AI feedback{% endif %}? This cannot be undone."
+                    onsubmit="return confirm(this.dataset.confirm)">
+                    <button type="submit" class="link danger" aria-label="Delete {{ label }}">Delete</button>
+                </form>
             </td>
         </tr>
         {% endfor %}

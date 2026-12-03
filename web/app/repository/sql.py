@@ -25,6 +25,7 @@ from app.models import (
     Submission,
     SubmissionTarget,
     TestResult,
+    TriggerRunSubmission,
 )
 from app.repository.base import (
     Action,
@@ -1075,6 +1076,26 @@ class SqlGradingRepository(IGradingRepository):
                 s.execute(delete(SubmissionTarget).where(SubmissionTarget.id.in_(link_ids)))
             s.execute(delete(Rubric).where(Rubric.grading_target_id == target_id))
             s.delete(gt)
+
+    def delete_assignment(self, assignment_id: uuid.UUID) -> None:
+        with self._sessions.begin() as s:
+            # Locked so a submission run cannot register against it mid-delete.
+            a = self._locked_assignment(s, assignment_id)
+            submissions = select(Submission.id).where(Submission.assignment_id == a.id)
+            targets = select(GradingTarget.id).where(GradingTarget.assignment_id == a.id)
+            links = select(SubmissionTarget.id).where(SubmissionTarget.submission_id.in_(submissions))
+            feedback = select(AiFeedback.id).where(AiFeedback.submission_target_id.in_(links))
+            s.execute(delete(AiFeedbackReview).where(AiFeedbackReview.ai_feedback_id.in_(feedback)))
+            s.execute(delete(AiFeedbackItem).where(AiFeedbackItem.ai_feedback_id.in_(feedback)))
+            s.execute(delete(AiFeedback).where(AiFeedback.submission_target_id.in_(links)))
+            s.execute(delete(TestResult).where(TestResult.submission_target_id.in_(links)))
+            s.execute(delete(SubmissionTarget).where(SubmissionTarget.submission_id.in_(submissions)))
+            s.execute(delete(TriggerRunSubmission).where(TriggerRunSubmission.submission_id.in_(submissions)))
+            s.execute(delete(Submission).where(Submission.assignment_id == a.id))
+            s.execute(delete(Rubric).where(Rubric.grading_target_id.in_(targets)))
+            s.execute(delete(GradingTarget).where(GradingTarget.assignment_id == a.id))
+            s.execute(delete(AssignmentContextFile).where(AssignmentContextFile.assignment_id == a.id))
+            s.delete(a)
 
     def set_context_notes(self, assignment_id: uuid.UUID, notes: str | None) -> None:
         with self._sessions.begin() as s:
