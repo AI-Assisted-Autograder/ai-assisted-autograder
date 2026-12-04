@@ -39,11 +39,15 @@ Important settings:
 ```text
 NIGHTLY_LOCAL_TIME=02:00
 NIGHTLY_RETRY_LOCAL_TIME=03:00
-NIGHTLY_FALLBACK_LOCAL_TIMES=04:00,05:00,12:00,13:00
-NIGHTLY_CHECK_TIMES=02:30,03:30,12:30,13:30
+NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=30
+NIGHTLY_AI_FAILURE_SCAN_START_TIME=03:00
 ```
 
 Times use `America/New_York`, including daylight-saving changes.
+
+`NIGHTLY_FALLBACK_LOCAL_TIMES` and `NIGHTLY_CHECK_TIMES` are no longer needed
+in `runner.env`. The first is replaced by interval scanning. The status-check
+script uses its own default check times when `NIGHTLY_CHECK_TIMES` is absent.
 
 ## 3. Change the schedule
 
@@ -53,19 +57,31 @@ Open the protected environment file:
 nano /home/wuruo/.config/gradescope-runner/runner.env
 ```
 
-For example, to add a 01:30 retry:
+### Automatic AI-failure scanning
 
-```text
-NIGHTLY_FALLBACK_LOCAL_TIMES=04:00,05:00,12:00,13:00,01:30
+The wrapper can scan the backend for retry-eligible AI failures at a configurable
+interval. This avoids manually listing every fallback time. For example:
+
+```ini
+NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=30
+NIGHTLY_AI_FAILURE_SCAN_START_TIME=03:00
 ```
 
-Save in nano with `Ctrl+O`, press `Enter`, then exit with `Ctrl+X`.
-No cron restart is required.
+With this configuration, the existing per-minute cron wrapper runs the
+`AI_FAILURES` query at 03:00, 03:30, 04:00, and so on. The wrapper still uses
+`NIGHTLY_LOCAL_TIME` for the initial nightly batch. Set the interval to `0` to
+disable automatic failure scanning.
+
+The backend must return only retry-eligible failures from
+`GET /internal/ai-failures/submissions?retry_eligible=true`; it is responsible
+for suppressing submissions that are already in progress or within a retry
+cooldown. This prevents the scheduler from repeatedly rerunning the same
+submission while its previous Gradescope/AI result is still pending.
 
 Verify the saved setting:
 
 ```bash
-grep '^NIGHTLY_FALLBACK_LOCAL_TIMES=' /home/wuruo/.config/gradescope-runner/runner.env
+grep '^NIGHTLY_AI_FAILURE_SCAN_' /home/wuruo/.config/gradescope-runner/runner.env
 ```
 
 Do not add the same time to multiple schedulers, or the same submission could

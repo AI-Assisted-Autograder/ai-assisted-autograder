@@ -92,6 +92,15 @@ The current implementation is a rerun prototype:
   the initial `PENDING_NIGHTLY` batch and `NIGHTLY_RETRY_LOCAL_TIME` for the
   later retry scan. The retry source is configurable with
   `NIGHTLY_RETRY_TRIGGER_SOURCE` and defaults to `AI_FAILURES`.
+- The Oracle wrapper also supports configurable interval polling for AI
+  failures. Set `NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=30` and
+  `NIGHTLY_AI_FAILURE_SCAN_START_TIME=03:00` to query retry-eligible failures
+  every 30 minutes starting at 03:00, without listing every fallback time.
+  Set the interval to `0` to disable interval mode and use
+  `NIGHTLY_FALLBACK_LOCAL_TIMES` instead. Set
+  `NIGHTLY_FALLBACK_LOCAL_TIMES=` to disable the explicit list. The backend
+  must exclude submissions that are already in progress or inside a retry
+  cooldown.
 
 ## Files
 
