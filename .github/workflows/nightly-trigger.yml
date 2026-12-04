@@ -1,0 +1,63 @@
+name: Gradescope Nightly Trigger
+
+on:
+  workflow_dispatch:
+    inputs:
+      trigger_source:
+        description: Submission source to scan
+        required: true
+        default: AI_FAILURES
+        type: choice
+        options:
+          - AI_FAILURES
+          - PENDING_NIGHTLY
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-trigger:
+    name: Trigger Gradescope reruns
+    runs-on: ubuntu-slim
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Gradescope trigger
+        run: npm run nightly:trigger
+        env:
+          GRADING_API_URL: ${{ secrets.GRADING_API_URL }}
+          INTEGRATION_API_TOKEN: ${{ secrets.INTEGRATION_API_TOKEN }}
+          GRADESCOPE_COURSE_ID: ${{ secrets.GRADESCOPE_COURSE_ID }}
+          GRADESCOPE_USERNAME: ${{ secrets.GRADESCOPE_USERNAME }}
+          GRADESCOPE_PASSWORD: ${{ secrets.GRADESCOPE_PASSWORD }}
+          GRADESCOPE_ALLOW_RERUN: '1'
+          HEADFUL: '0'
+          NIGHTLY_TRIGGER_SOURCE: ${{ inputs.trigger_source }}
+          NIGHTLY_WAIT_FOR_COMPLETION: '0'
+
+      - name: Upload trigger logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-trigger-logs-${{ github.run_id }}
+          path: |
+            logs/
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

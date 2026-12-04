@@ -84,14 +84,90 @@ causes:
 
 ### Automatic retries
 
-Cron on the server starts the runner at these New York times (set in
-`/home/wuruo/.config/gradescope-runner/runner.env`):
+Cron runs the wrapper every minute. The wrapper uses the configured New York
+time (`America/New_York`) to decide whether it should start a trigger cycle.
+The configuration file is:
+
+```text
+/home/wuruo/.config/gradescope-runner/runner.env
+```
+
+The recommended configuration is:
+
+```ini
+NIGHTLY_LOCAL_TIME=02:00
+NIGHTLY_RETRY_LOCAL_TIME=03:00
+NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=30
+NIGHTLY_AI_FAILURE_SCAN_START_TIME=03:00
+```
+
+With this configuration:
 
 | Time | What runs |
 | --- | --- |
-| 02:00 | Nightly batch: authorizes and reruns waiting submissions of **Nightly** assignments |
-| 03:00 | Retries submissions whose AI run failed |
-| 04:00, 05:00, 12:00, 13:00 | Fallback retries |
+| 02:00 | Initial nightly batch: authorizes and reruns waiting submissions from **Nightly** assignments |
+| 03:00, 03:30, 04:00, ... | Scans retry-eligible AI failures and triggers submission-level reruns |
+
+All times are local New York time, including daylight-saving changes.
+
+#### Nightly variable reference
+
+| Variable | Function |
+| --- | --- |
+| `NIGHTLY_LOCAL_TIME` | Time of the initial `PENDING_NIGHTLY` batch. |
+| `NIGHTLY_RETRY_LOCAL_TIME` | One explicit retry scan time, normally using `AI_FAILURES`. |
+| `NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES` | Interval between automatic AI-failure scans. For example, `30` means every 30 minutes; `0` disables interval scanning. |
+| `NIGHTLY_AI_FAILURE_SCAN_START_TIME` | Starting time for interval-based AI-failure scans. |
+| `NIGHTLY_TRIGGER_SOURCE` | Default source for a manually launched runner: `PENDING_NIGHTLY` or `AI_FAILURES`. |
+| `NIGHTLY_RETRY_TRIGGER_SOURCE` | Source used by retry and interval scans; normally `AI_FAILURES`. |
+| `NIGHTLY_WAIT_FOR_COMPLETION` | Whether the runner waits for Gradescope and AI completion. `0` enables submit-only mode. |
+| `NIGHTLY_FALLBACK_LOCAL_TIMES` | Legacy comma-separated retry times. Leave unset or empty when interval scanning is enabled. |
+| `NIGHTLY_CHECK_TIMES` | Optional times for the separate status-check script. It only queries status and never triggers a rerun. |
+
+`NIGHTLY_FALLBACK_LOCAL_TIMES` and `NIGHTLY_CHECK_TIMES` are not required for
+the recommended configuration. The interval setting replaces the manual
+fallback list. If `NIGHTLY_CHECK_TIMES` is absent, the status-check script uses
+its built-in default values.
+
+#### Change the nightly time or retry interval
+
+Open the configuration file:
+
+```bash
+nano /home/wuruo/.config/gradescope-runner/runner.env
+```
+
+To change the initial nightly batch to 01:30:
+
+```ini
+NIGHTLY_LOCAL_TIME=01:30
+```
+
+To scan AI failures every 15 minutes starting at 02:30:
+
+```ini
+NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=15
+NIGHTLY_AI_FAILURE_SCAN_START_TIME=02:30
+```
+
+To disable automatic interval scanning:
+
+```ini
+NIGHTLY_AI_FAILURE_SCAN_INTERVAL_MINUTES=0
+```
+
+Save in `nano` with `Ctrl+O`, press `Enter`, then exit with `Ctrl+X`. No cron
+restart is required. Verify the active settings without printing secrets:
+
+```bash
+grep -E '^NIGHTLY_(LOCAL_TIME|RETRY_LOCAL_TIME|AI_FAILURE_SCAN_)' \
+  /home/wuruo/.config/gradescope-runner/runner.env
+```
+
+The backend endpoint
+`GET /internal/ai-failures/submissions?retry_eligible=true` must exclude
+submissions already in progress or inside a retry cooldown. Otherwise a still
+failing submission could be triggered again at every interval.
 
 A failed submission is retried automatically when all of these are true:
 - its AI status is failed;
